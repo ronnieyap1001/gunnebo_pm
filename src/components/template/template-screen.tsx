@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef
 import { useRouter } from "next/navigation";
 import { useReactFlow } from "@xyflow/react";
 import { toast } from "sonner";
-import { Archive, CornerDownRight, Maximize, PanelRight, Plus, Trash2 } from "lucide-react";
+import { Archive, Copy, CornerDownRight, Maximize, PanelRight, Plus, Trash2 } from "lucide-react";
 import { FIELD_TYPE_META } from "@/domain/fieldTypes";
 import { wouldCreateCycle } from "@/domain/graph";
 import { autoLayout } from "@/domain/layout";
@@ -20,6 +20,7 @@ import {
   archiveMilestoneAction,
   archiveTemplateEdgeAction,
   createMilestoneAction,
+  duplicateMilestoneAction,
   layoutTemplateAction,
   moveTemplateNodesAction,
   restoreBatchAction,
@@ -590,6 +591,25 @@ function TemplateEditor({ view, initialSelectedId, resume }: TemplateScreenProps
     [newTarget, select],
   );
 
+  /** "Duplicate": a copy of the milestone beside it, with the same arrows in and out. */
+  const duplicate = useCallback(
+    async (id: string) => {
+      const src = rowsById.get(id);
+      if (!src) return;
+      const opId = newOpId();
+      const r = await queuedWrite(() => duplicateMilestoneAction(opId, id));
+      if (!r.ok) {
+        reportFailure(r);
+        refreshAfterRefusal(r);
+        return;
+      }
+      toast.success(`Duplicated “${src.name}”`, { description: `“${r.data.name}” sits beside it with the same arrows. Rename it in its panel.` });
+      select(r.data.id);
+      pendingCentre.current = { id: r.data.id };
+    },
+    [rowsById, select],
+  );
+
   // "Insert after" places the new card next to its predecessor (server side): bring it into view once it arrives.
   // The first milestone of an empty template also gets the canvas's first fit (at its maximum zoom): come after it.
   useEffect(() => {
@@ -805,6 +825,11 @@ function TemplateEditor({ view, initialSelectedId, resume }: TemplateScreenProps
         e.preventDefault();
         fitAll();
       },
+      d: (e) => {
+        if (!selectedId) return;
+        e.preventDefault();
+        void duplicate(selectedId);
+      },
       "?": (e) => {
         e.preventDefault();
         setHelpOpen(true);
@@ -923,6 +948,10 @@ function TemplateEditor({ view, initialSelectedId, resume }: TemplateScreenProps
                   <ContextMenuItem onSelect={() => openInsertAfter(menuRow.id)}>
                     <CornerDownRight aria-hidden /> Insert milestone after
                   </ContextMenuItem>
+                  <ContextMenuItem onSelect={() => void duplicate(menuRow.id)}>
+                    <Copy aria-hidden /> Duplicate
+                    <ContextMenuShortcut>D</ContextMenuShortcut>
+                  </ContextMenuItem>
                   <ContextMenuSeparator />
                   <ContextMenuItem variant="destructive" onSelect={() => setArchiveAskId(menuRow.id)}>
                     <Archive aria-hidden /> Archive…
@@ -978,6 +1007,7 @@ function TemplateEditor({ view, initialSelectedId, resume }: TemplateScreenProps
             onAddEdge={addEdge}
             onRemoveEdge={(edge) => removeEdge(edge.id)}
             onInsertAfter={() => openInsertAfter(selected.id)}
+            onDuplicate={() => void duplicate(selected.id)}
             onArchive={(reconnect) => archive(selected.id, reconnect)}
             onOpen={(id) => {
               select(id);

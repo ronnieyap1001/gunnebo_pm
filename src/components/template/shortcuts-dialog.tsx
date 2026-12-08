@@ -22,7 +22,8 @@ const MOUSE: [string, string][] = [
   ["Drag from a left dot onto empty space", "New milestone with an arrow into that one"],
   ["Double-click empty space", "New milestone at that spot"],
   ["Click an arrow, or hover it and press ×", "Delete the arrow"],
-  ["Right-click a milestone", "Insert after, Archive"],
+  ["Right-click a milestone", "Insert after, Duplicate, Archive"],
+  ["D", "Duplicate the selected milestone"],
 ];
 
 export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {

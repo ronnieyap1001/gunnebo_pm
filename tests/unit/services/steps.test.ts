@@ -9,6 +9,7 @@ import {
   archiveProjectStep,
   bulkSetNotApplicable,
   confirmStepDate,
+  duplicateProjectStep,
   layoutProject,
   moveProjectNodes,
   restoreProjectBatch,
@@ -318,6 +319,25 @@ describe("project-only steps and the project flow", () => {
     const bom = await stepByKey(w, projectId, "bom");
     await expectAppError(archiveProjectStep(w.ctx(), bom.id), "FORBIDDEN", /Not applicable/);
     await expectAppError(updateStepDefinition(w.ctx(), bom.id, { name: "Bill" }), "FORBIDDEN");
+  });
+
+  it("duplicateProjectStep adds a project-only copy with no value, beside the original with the same arrows", async () => {
+    const po = await stepByKey(w, projectId, "customer-po-loi");
+    await setStepValue(w.ctx(), { stepId: po.id, value: { choiceId: po.choices.find((c) => !c.archived)!.id }, expectedRev: po.rev });
+    const p0 = (await w.repo.projects.get(projectId))!;
+    const ins = p0.flow.edges.filter((e) => !e.archivedAt && e.to === po.id).map((e) => e.from);
+    const outs = p0.flow.edges.filter((e) => !e.archivedAt && e.from === po.id).map((e) => e.to);
+    const opId = randomUUID();
+    const r = await duplicateProjectStep(w.ctx({ opId }), projectId, po.id);
+    await duplicateProjectStep(w.ctx({ opId }), projectId, po.id);
+    expect((await stepsOf(w, projectId)).filter((s) => s.name === "Customer PO / LOI (copy)")).toHaveLength(1);
+    expect(r.step).toMatchObject({ name: "Customer PO / LOI (copy)", fieldType: po.fieldType, value: null });
+    expect(r.step.milestoneId).toBeUndefined();
+    const p = (await w.repo.projects.get(projectId))!;
+    const pairs = activeEdgePairs(p.flow.edges);
+    for (const x of ins) expect(pairs).toContain(`${x}->${r.step.id}`);
+    for (const x of outs) expect(pairs).toContain(`${r.step.id}->${x}`);
+    expect(p.cells[r.step.id]).toMatchObject({ n: "Customer PO / LOI (copy)" });
   });
 
   it("updateStepDefinition converts values losslessly, refuses lossy changes unless clearValue", async () => {

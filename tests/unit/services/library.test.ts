@@ -8,6 +8,7 @@ import {
   archiveTemplateEdge,
   copyChoicesInto,
   createMilestone,
+  duplicateMilestone,
   getTemplate,
   layoutTemplate,
   moveTemplateNodes,
@@ -60,6 +61,26 @@ describe("milestones", () => {
     expect(pairs).not.toContain(`${bom.id}->${next.id}`);
     const order = templateFlowOrder(t);
     expect(order.indexOf(m.id)).toBe(order.indexOf(bom.id) + 1);
+  });
+
+  it("duplicateMilestone copies the definition beside the original with the same arrows; a retry adds nothing", async () => {
+    const po = await milestoneByKey(w, "customer-po-loi");
+    const t0 = await getTemplate(w.repo);
+    const ins = t0.flow.edges.filter((e) => !e.archivedAt && e.to === po.id).map((e) => e.from);
+    const outs = t0.flow.edges.filter((e) => !e.archivedAt && e.from === po.id).map((e) => e.to);
+    const opId = randomUUID();
+    const m = await duplicateMilestone(w.ctx({ opId }), po.id);
+    await duplicateMilestone(w.ctx({ opId }), po.id);
+    expect(m).toMatchObject({ name: "Customer PO / LOI (copy)", fieldType: po.fieldType, description: po.description });
+    expect(m.choices.map((c) => [c.label, c.state])).toEqual(po.choices.filter((c) => !c.archived).map((c) => [c.label, c.state]));
+    const t = await getTemplate(w.repo);
+    expect(t.milestones.filter((x) => x.name === "Customer PO / LOI (copy)")).toHaveLength(1);
+    const pairs = activeEdgePairs(t.flow.edges);
+    for (const p of ins) expect(pairs).toContain(`${p}->${m.id}`);
+    for (const s of outs) expect(pairs).toContain(`${m.id}->${s}`);
+    for (const p of ins) expect(pairs).toContain(`${p}->${po.id}`); // the original keeps its arrows
+    expect(t.flow.nodes[m.id]).toEqual({ x: t0.flow.nodes[po.id].x + 224, y: t0.flow.nodes[po.id].y });
+    expect((await historyOfType(w, EV.milestoneCreated))[0].summary).toBe('Library · Added "Customer PO / LOI (copy)" (duplicate of "Customer PO / LOI")');
   });
 
   it("validates choices: labels, unique ids, Dropdown states", async () => {

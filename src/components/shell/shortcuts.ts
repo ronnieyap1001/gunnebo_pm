@@ -89,6 +89,7 @@ export const SHORTCUT_SECTIONS: ShortcutSection[] = [
       { keys: [["C"]], what: "Go to the current milestones" },
       { keys: [["L"]], what: "Auto-layout" },
       { keys: [["E"]], what: "Edit arrows for this project" },
+      { keys: [["D"]], what: "Duplicate the selected step (project-only copy, same arrows)" },
       { keys: [["J"], ["K"]], what: "Previous / next milestone (side panel open)" },
       { keys: [["1–9"]], what: "Pick a dropdown choice" },
       { keys: [["X"]], what: "Mark not applicable" },
@@ -117,6 +118,7 @@ export const SHORTCUT_SECTIONS: ShortcutSection[] = [
     path: "/template",
     rows: [
       { keys: [["N"]], what: "New milestone" },
+      { keys: [["D"]], what: "Duplicate the selected milestone (same arrows)" },
       { keys: [["L"]], what: "Auto-layout menu" },
       { keys: [["F"]], what: "Fit the whole chart" },
       { keys: [["Delete"], ["⌫"]], join: "or", what: "Archive the selected milestone or delete the selected arrow" },

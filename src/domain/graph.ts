@@ -391,6 +391,30 @@ export function restoreBatchInFlow(
  * "Insert after X": archive each active X -> s edge (reason INSERT_AFTER) and add N -> s, then add X -> N.
  * Sets the new node's position. Arrows that would be refused (loops, duplicates) are skipped.
  */
+/**
+ * Duplicate: `newId` goes at `position` with the same arrows as `sourceId` (each predecessor → new, new → each
+ * successor), so it runs in parallel with the original. Never creates a loop (the original has none).
+ */
+export function duplicateInFlow(
+  flow: Flow,
+  sourceId: string,
+  newId: string,
+  position: Position,
+  now: Iso,
+  idFactory: () => string,
+): Flow {
+  let next: Flow = { nodes: { ...flow.nodes, [newId]: { x: position.x, y: position.y } }, edges: flow.edges };
+  for (const p of predecessorsOf(flow.edges, sourceId).filter((x) => x !== newId)) {
+    const r = addEdge(next, p, newId, now, idFactory);
+    if (r.ok) next = r.flow;
+  }
+  for (const s of successorsOf(flow.edges, sourceId).filter((x) => x !== newId)) {
+    const r = addEdge(next, newId, s, now, idFactory);
+    if (r.ok) next = r.flow;
+  }
+  return next;
+}
+
 export function insertAfterInFlow(
   flow: Flow,
   afterId: string,

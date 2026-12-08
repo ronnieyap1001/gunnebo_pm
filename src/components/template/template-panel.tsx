@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Archive, BookOpen, CornerDownRight } from "lucide-react";
+import { Archive, BookOpen, Copy, CornerDownRight } from "lucide-react";
 import type { FieldType, FlowEdge } from "@/domain/types";
 import type { MilestoneRow } from "@/server/queries";
 import { Button } from "@/components/ui/button";
@@ -29,6 +29,7 @@ export function TemplatePanel({
   onAddEdge,
   onRemoveEdge,
   onInsertAfter,
+  onDuplicate,
   onArchive,
   onOpen,
 }: {
@@ -42,6 +43,7 @@ export function TemplatePanel({
   onAddEdge: (from: string, to: string) => void;
   onRemoveEdge: (edge: FlowEdge) => void;
   onInsertAfter: () => void;
+  onDuplicate: () => void;
   onArchive: (reconnect: boolean) => void;
   onOpen: (id: string) => void;
 }) {
@@ -118,6 +120,9 @@ export function TemplatePanel({
         <div className="flex flex-wrap gap-2 border-t pt-4">
           <Button variant="outline" size="sm" onClick={onInsertAfter}>
             <CornerDownRight className="size-3.5" aria-hidden /> Insert after
+          </Button>
+          <Button variant="outline" size="sm" onClick={onDuplicate} title="Duplicate (D)">
+            <Copy className="size-3.5" aria-hidden /> Duplicate
           </Button>
           <Button asChild variant="ghost" size="sm">
             <Link href={`/settings/library?m=${encodeURIComponent(row.id)}`}>

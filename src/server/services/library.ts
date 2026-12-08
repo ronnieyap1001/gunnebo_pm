@@ -10,6 +10,7 @@ import {
   archiveEdge,
   archiveNodeInFlow,
   flowOrder,
+  duplicateInFlow,
   insertAfterInFlow,
   isActiveEdge,
   restoreBatchInFlow,
@@ -140,6 +141,8 @@ export interface CreateMilestoneInput {
   config?: FieldConfig;
   /** "Insert after": the new milestone takes over X's outgoing arrows (X -> new -> X's old successors). */
   afterMilestoneId?: string;
+  /** "Duplicate": the new milestone sits beside this one with the same arrows in and out. */
+  duplicateOfId?: string;
   position?: Position;
 }
 
@@ -165,13 +168,16 @@ export async function createMilestone(ctx: Ctx, input: CreateMilestoneInput): Pr
 
   const after = input.afterMilestoneId ? template.milestones.find((m) => m.id === input.afterMilestoneId) : undefined;
   if (input.afterMilestoneId && (!after || after.archived)) throw notFound("The milestone to insert after");
+  const source = input.duplicateOfId ? template.milestones.find((m) => m.id === input.duplicateOfId) : undefined;
+  if (input.duplicateOfId && (!source || source.archived)) throw notFound("The milestone to duplicate");
 
   // A retry after a crash between the create and the History row adopts the milestone the first attempt created
   // (and finishes its node, the revision and the row) instead of adding a second "BOM-2".
   let milestone = await findUnloggedCreate(ctx, same, { type: EV.milestoneCreated, refOf: (e) => e.milestoneId });
   if (!milestone) {
     const orders = template.milestones.filter((m) => !m.archived).map((m) => m.order);
-    const order = after ? orderAfter(after.order, orders) : (orders.length ? Math.max(...orders) : 0) + 1;
+    const prev = after ?? source;
+    const order = prev ? orderAfter(prev.order, orders) : (orders.length ? Math.max(...orders) : 0) + 1;
     const key = slugify(name, template.milestones.map((m) => m.key));
     const data: MilestoneInput = { key, name, description, fieldType, choices, config, order, archived: false };
     milestone = await ctx.repo.milestones.create(data);
@@ -181,7 +187,11 @@ export async function createMilestone(ctx: Ctx, input: CreateMilestoneInput): Pr
   let flow = template.flow;
   if (!flow.nodes[milestone.id]) {
     const activeIds = new Set(template.milestones.filter((m) => !m.archived).map((m) => m.id));
-    if (after) {
+    if (source) {
+      const at = flow.nodes[source.id] ?? { x: 0, y: 0 };
+      const pos = isPosition(input.position) ? input.position : { x: at.x + NODE_WIDTH + 40, y: at.y };
+      flow = duplicateInFlow(flow, source.id, milestone.id, pos, ctx.now, edgeIdFactory());
+    } else if (after) {
       const at = flow.nodes[after.id] ?? { x: 0, y: 0 };
       const pos = isPosition(input.position) ? input.position : { x: at.x + NODE_WIDTH + 40, y: at.y + NODE_HEIGHT + 40 };
       flow = insertAfterInFlow(flow, after.id, milestone.id, pos, ctx.now, edgeIdFactory());
@@ -200,14 +210,38 @@ export async function createMilestone(ctx: Ctx, input: CreateMilestoneInput): Pr
     ctx,
     {
       type: EV.milestoneCreated,
-      summary: lib(after ? `Added "${name}" after "${after.name}"` : `Added "${name}"`),
+      summary: lib(source ? `Added "${name}" (duplicate of "${source.name}")` : after ? `Added "${name}" after "${after.name}"` : `Added "${name}"`),
       milestoneId: milestone.id,
       milestoneKey: key,
       newDisplay: name,
-      data: { milestoneKey: key, name, fieldType, afterMilestoneId: after?.id, revision },
+      data: { milestoneKey: key, name, fieldType, afterMilestoneId: after?.id, duplicateOfId: source?.id, revision },
     },
   );
   return milestone;
+}
+
+/** Name for a copy: "X (copy)". Always the same for the same source, so a retried duplicate finds its first copy. */
+export function copyName(name: string): string {
+  return `${name.replace(/ \(copy\)$/, "")} (copy)`;
+}
+
+/** The definition of a milestone or step as input for a copy (active choices only, fresh ids). */
+export function copyDefinition(src: { description?: string; fieldType: FieldType; choices?: Choice[]; config?: FieldConfig }) {
+  return {
+    fieldType: src.fieldType,
+    description: src.description ?? "",
+    choices: (src.choices ?? []).filter((c) => !c.archived).map((c) => ({ label: c.label, state: c.state })),
+    config: src.config ?? {},
+  };
+}
+
+/** "Duplicate" in Template Flow: a copy of the milestone's definition beside it, with the same arrows. */
+export async function duplicateMilestone(ctx: Ctx, id: string): Promise<Milestone> {
+  const template = await getTemplate(ctx.repo);
+  const src = template.milestones.find((m) => m.id === id);
+  if (!src || src.archived) throw notFound("The milestone to duplicate");
+  const name = copyName(src.name);
+  return createMilestone(ctx, { name, ...copyDefinition(src), duplicateOfId: src.id });
 }
 
 export interface MilestonePatch {

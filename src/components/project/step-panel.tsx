@@ -243,9 +243,19 @@ export function StepPanel({
           id="step-definition"
           extra={
             !readOnly ? (
-              <Button size="xs" variant="ghost" onClick={() => onInsertAfter(s.id)} title="Add a project-only step right after this one">
-                <CornerDownRight aria-hidden /> Insert step after
-              </Button>
+              <span className="flex items-center gap-1">
+                <Button size="xs" variant="ghost" onClick={() => onInsertAfter(s.id)} title="Add a project-only step right after this one">
+                  <CornerDownRight aria-hidden /> Insert step after
+                </Button>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => void api.duplicateStep(s.id, s.name).then((id) => id && openStep(id))}
+                  title="Duplicate (D): a copy beside it with the same arrows"
+                >
+                  <Copy aria-hidden /> Duplicate
+                </Button>
+              </span>
             ) : null
           }
         >

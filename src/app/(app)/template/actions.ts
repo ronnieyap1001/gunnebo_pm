@@ -21,6 +21,7 @@ import {
   archiveMilestone,
   archiveTemplateEdge,
   createMilestone,
+  duplicateMilestone,
   layoutTemplate,
   moveTemplateNodes,
   restoreBatch,
@@ -96,6 +97,18 @@ export async function createMilestoneAction(opId: string, input: unknown): Promi
         afterMilestoneId: data.afterMilestoneId,
         position: data.position ? { x: Math.round(data.position.x), y: Math.round(data.position.y) } : undefined,
       });
+      return { id: m.id, name: m.name };
+    },
+    LIBRARY,
+  );
+}
+
+/** "Duplicate": a copy of the milestone's definition beside it, with the same arrows. */
+export async function duplicateMilestoneAction(opId: string, id: unknown): Promise<ActionResult<{ id: string; name: string }>> {
+  return runAction(
+    opId,
+    async (ctx) => {
+      const m = await duplicateMilestone(ctx, parse(Id, id));
       return { id: m.id, name: m.name };
     },
     LIBRARY,
