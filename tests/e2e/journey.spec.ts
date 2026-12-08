@@ -105,6 +105,17 @@ test("the Portfolio shows the project with its states", async ({ page }) => {
   await page.goto("/projects/portfolio");
   await expect(page.getByText("C0999").first()).toBeVisible();
   await expect(page.getByText("E2E Heathrow test").first()).toBeVisible();
+
+  // Click a square: change its status and add a note without leaving the Portfolio.
+  await page.getByRole("link", { name: /^C0999, 03 / }).click();
+  const editor = page.getByRole("dialog");
+  await editor.getByRole("radio", { name: /^Partial/ }).click();
+  await expect(editor.getByText("In progress").first()).toBeVisible({ timeout: 30_000 });
+  await editor.getByRole("textbox", { name: /^Note on / }).fill("Spec draft due Friday.");
+  await editor.getByRole("button", { name: "Add note" }).click();
+  await expect(editor.getByText("Spec draft due Friday.")).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("link", { name: /^C0999, 03 .*Partial, In progress/ })).toBeVisible({ timeout: 30_000 });
 });
 
 test("a template change reaches the project only through Sync, and keeps the value", async ({ page }) => {
