@@ -55,10 +55,10 @@ export function StateBadge({ state, className, compact }: { state: State; classN
   );
 }
 
-export function StateLegend({ className }: { className?: string }) {
+export function StateLegend({ className, hide = [], extra }: { className?: string; hide?: State[]; extra?: React.ReactNode }) {
   return (
     <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground", className)}>
-      {STATES.map((s) => (
+      {STATES.filter((s) => !hide.includes(s)).map((s) => (
         <span key={s} className="inline-flex items-center gap-1">
           <StateDot state={s} />
           {STATE_META[s].label}
@@ -68,6 +68,7 @@ export function StateLegend({ className }: { className?: string }) {
         <span className="inline-block size-2.5 rounded-full ring-2 ring-[var(--current-ring)]" />
         Current
       </span>
+      {extra}
     </div>
   );
 }

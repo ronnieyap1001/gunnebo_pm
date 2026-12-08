@@ -1,3 +1,4 @@
+import type { Step, Ymd } from "@/domain/types";
 import { isProjectFinished } from "@/domain/types";
 import "server-only";
 /**
@@ -390,7 +391,19 @@ export interface CellDetails extends StateDTO {
   lastChangedAt: string | null;
   stateChangedAt: string | null;
   latestNote: NoteDTO | null;
+  /** For editing from the Portfolio: the step's definition, value and revision. */
+  fieldType: Step["fieldType"];
+  choices: Step["choices"];
+  config: Step["config"];
+  value: Value | null;
+  notApplicable: boolean;
+  rev: number;
+  /** Newest first, at most CELL_NOTES. */
+  notes: NoteDTO[];
+  today: Ymd;
 }
+
+const CELL_NOTES = 5;
 
 /** Lazy Portfolio tooltip details (latest note, last changed) for one step. */
 export async function getCellDetails(repo: Repo, day: DayContext, stepId: string): Promise<CellDetails | null> {
@@ -398,7 +411,8 @@ export async function getCellDetails(repo: Repo, day: DayContext, stepId: string
   if (!step) return null;
   const [notes, project] = await Promise.all([repo.notes.listByProject(step.projectId), repo.projects.get(step.projectId)]);
   const count = project?.cells?.[step.id]?.fc ?? 0;
-  const latest = notes.filter((n) => n.stepId === step.id && !n.archived).sort(byCreatedDesc)[0];
+  const stepNotes = notes.filter((n) => n.stepId === step.id && !n.archived).sort(byCreatedDesc);
+  const latest = stepNotes[0];
   return {
     ...stateDTO(stepState(step, count, day)),
     projectId: step.projectId,
@@ -408,6 +422,14 @@ export async function getCellDetails(repo: Repo, day: DayContext, stepId: string
     lastChangedAt: step.lastChangedAt ?? null,
     stateChangedAt: step.stateChangedAt ?? null,
     latestNote: latest ? noteDTO(latest) : null,
+    fieldType: step.fieldType,
+    choices: step.choices ?? [],
+    config: step.config ?? {},
+    value: step.value ?? null,
+    notApplicable: step.notApplicable,
+    rev: step.rev,
+    notes: stepNotes.slice(0, CELL_NOTES).map(noteDTO),
+    today: day.today,
   };
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { PROJECT_STATUSES } from "@/domain/types";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ListChecks, Search, X } from "lucide-react";
@@ -21,7 +21,8 @@ import { GridTooltip, type GridTooltipHandle } from "./cell-tooltip";
 import { DEFAULT_QUERY, isDefaultGridFilter, serializePortfolioQuery, type PortfolioQuery } from "./filters";
 import { MultiFilter } from "./multi-filter";
 import { OpenItemsPanel } from "./open-items-panel";
-import { HATCH_STYLE, PortfolioGrid } from "./portfolio-grid";
+import { HATCH_STYLE, PortfolioGrid, type CellTarget } from "./portfolio-grid";
+import { CellEditor } from "./cell-editor";
 
 const FILTERS_KEY = "gpm.portfolio.filters";
 const PANEL_KEY = "gpm.portfolio.openItems";
@@ -74,6 +75,9 @@ export function PortfolioScreen({
   const [pending, startTransition] = useTransition();
   const now = useNow(serverNow);
   const tooltip = useRef<GridTooltipHandle>(null);
+  const [editing, setEditing] = useState<CellTarget | null>(null);
+  const onEditCell = useCallback((t: CellTarget) => setEditing(t), []);
+  const refreshGrid = useCallback(() => startTransition(() => router.refresh()), [router]);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const served: PortfolioQuery = {
@@ -200,7 +204,7 @@ export function PortfolioScreen({
       <PageHeader
         title="Projects"
         tabs={<ProjectsTabs />}
-        description="Every project by milestone. Hover a square for details; click it to open that milestone."
+        description="Every project by milestone. Hover a square for details; click it to update its status or add a note."
         actions={
           <Button
             variant={panelOpen ? "secondary" : "outline"}
@@ -346,16 +350,26 @@ export function PortfolioScreen({
               {query.q ? <> and matches &ldquo;{query.q}&rdquo;</> : null}.
             </EmptyState>
           ) : (
-            <PortfolioGrid columns={data.columns} rows={data.rows} tooltip={tooltip} />
+            <PortfolioGrid columns={data.columns} rows={data.rows} tooltip={tooltip} onEditCell={onEditCell} />
           )}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t px-4 py-1.5">
-            <StateLegend />
+            <StateLegend
+              hide={["NOT_APPLICABLE"]}
+              extra={
+                <span className="inline-flex items-center gap-1">
+                  <span className="inline-flex size-2.5 items-center justify-center rounded-[2px] bg-muted-foreground/70" aria-hidden>
+                    <X className="size-2 text-background" strokeWidth={3} />
+                  </span>
+                  Not applicable
+                </span>
+              }
+            />
             <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
               <span className="inline-block size-2.5 rounded-[2px] border border-border" style={HATCH_STYLE} aria-hidden />
               Not in this project · sync
             </span>
             <span className="ml-auto text-[11px] text-muted-foreground">
-              Arrow keys move between squares · <Kbd>Enter</Kbd> opens
+              Arrow keys move between squares · click or <Kbd>Enter</Kbd> to update · Ctrl+click opens the project
             </span>
           </div>
         </div>
@@ -373,7 +387,10 @@ export function PortfolioScreen({
           />
         ) : null}
       </div>
-      <GridTooltip ref={tooltip} now={now} timeZone={timeZone} cacheKey={cacheKey} />
+      <div className={editing ? "hidden" : undefined}>
+        <GridTooltip ref={tooltip} now={now} timeZone={timeZone} cacheKey={cacheKey} />
+      </div>
+      <CellEditor target={editing} timeZone={timeZone} onClose={() => setEditing(null)} onSaved={refreshGrid} />
     </main>
   );
 }

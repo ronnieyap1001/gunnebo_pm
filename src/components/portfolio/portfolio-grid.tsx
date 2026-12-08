@@ -2,7 +2,7 @@
 
 import { memo, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { Clock } from "lucide-react";
+import { Clock, X } from "lucide-react";
 import { STATE_META, stateFromCode } from "@/domain/state";
 import { isProjectFinished, PROJECT_STATUS_LABEL, type StateCode } from "@/domain/types";
 import type { PortfolioColumn, PortfolioRow } from "@/server/queries";
@@ -20,7 +20,7 @@ const FILL: Record<StateCode, string> = {
   W: "state-w bg-[var(--s-solid)]",
   B: "state-b bg-[var(--s-solid)]",
   D: "state-d bg-[var(--s-solid)]",
-  NA: "state-na border border-dashed border-[var(--s-border)]",
+  NA: "bg-muted-foreground/70",
 };
 
 export const HATCH_STYLE: React.CSSProperties = {
@@ -49,6 +49,8 @@ function Glyph({ s }: { s: StateCode }) {
       </span>
     );
   if (s === "W") return <Clock aria-hidden strokeWidth={2.75} className="size-3 text-[var(--state-w-fg)] dark:text-[var(--state-w-bg)]" />;
+  // Not applicable: a solid grey square with a cross, so it reads as "out" at a glance.
+  if (s === "NA") return <X aria-hidden strokeWidth={3} className="size-3.5 text-background" />;
   return null;
 }
 
@@ -56,10 +58,14 @@ function cellHref(projectId: string, stepId: string): string {
   return `/projects/${encodeURIComponent(projectId)}?node=${encodeURIComponent(stepId)}`;
 }
 
+export type CellTarget = Extract<TipTarget, { kind: "cell" }>;
+
 interface GridProps {
   columns: PortfolioColumn[];
   rows: PortfolioRow[];
   tooltip: React.RefObject<GridTooltipHandle | null>;
+  /** A click (or Enter) on a milestone square: edit it in place. Ctrl/Cmd-click still opens the project. */
+  onEditCell?: (target: CellTarget) => void;
 }
 
 /**
@@ -68,7 +74,7 @@ interface GridProps {
  * Every cell is a link to `/projects/{id}?node={stepId}`. One delegated set of listeners handles the
  * tooltip, clicks and the roving keyboard focus (arrow keys, Home/End, Enter), so hovering never re-renders it.
  */
-export const PortfolioGrid = memo(function PortfolioGrid({ columns, rows, tooltip }: GridProps) {
+export const PortfolioGrid = memo(function PortfolioGrid({ columns, rows, tooltip, onEditCell }: GridProps) {
   const router = useRouter();
   const scroller = useRef<HTMLDivElement>(null);
   const hovered = useRef<Element | null>(null);
@@ -192,6 +198,13 @@ export const PortfolioGrid = memo(function PortfolioGrid({ columns, rows, toolti
     if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     tooltip.current?.hide();
+    if (onEditCell && a.dataset.r !== undefined && a.dataset.c !== undefined) {
+      const t = targetFor(a);
+      if (t?.kind === "cell") {
+        onEditCell(t);
+        return;
+      }
+    }
     router.push(a.getAttribute("href")!);
   }
 

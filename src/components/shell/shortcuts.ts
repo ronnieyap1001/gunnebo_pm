@@ -44,7 +44,7 @@ export const SHORTCUT_SECTIONS: ShortcutSection[] = [
     rows: [
       { keys: [["←"], ["↑"], ["↓"], ["→"]], what: "Move between cells" },
       { keys: [["Home"], ["End"]], what: "First / last cell of the row" },
-      { keys: [["Enter"]], what: "Open that milestone in its project" },
+      { keys: [["Enter"]], what: "Update that milestone: status, Not applicable, notes" },
       { keys: [["O"]], what: "Show or hide My open items" },
       { keys: [["/"]], what: "Search projects by code or name" },
     ],
