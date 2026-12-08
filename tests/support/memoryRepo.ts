@@ -8,7 +8,7 @@
  * - a patch key that is present with the value `undefined` clears that field;
  * - History: `seq` is monotonic (epoch ms * 1000 + counter), lists are newest first by seq, cursors are strings,
  *   `hash` is computed with the shared historyHash; `listByStep` also matches rows whose data.stepIds include the step
- *   (bulk actions log one row relating to many steps);
+ *   (bulk actions log one row relating to many steps); `listByTask` matches data.taskId and data.taskIds;
  * - attachments: `openFile` returns a data: URL; files above 4 MB are refused.
  *
  * - `discard` (a second copy a retried batch created) moves the row to `store.trash`: no list or get returns it again.
@@ -41,6 +41,8 @@ import type {
   StepInput,
   StoredHistoryEvent,
   StoredStep,
+  StoredTask,
+  TaskInput,
 } from "@/server/repo/types";
 import { historyHash } from "@/server/services/historyHash";
 
@@ -58,6 +60,7 @@ export interface MemoryRepo extends Repo {
     projectFields: Map<string, ProjectField>;
     projects: Map<string, Project>;
     steps: Map<string, StoredStep>;
+    tasks: Map<string, StoredTask>;
     history: StoredHistoryEvent[];
     notes: Map<string, Note>;
     attachments: Map<string, Attachment & { bytes?: string }>;
@@ -115,6 +118,7 @@ export function createMemoryRepo(opts: MemoryRepoOptions = {}): MemoryRepo {
     projectFields: new Map(),
     projects: new Map(),
     steps: new Map(),
+    tasks: new Map(),
     history: [],
     notes: new Map(),
     attachments: new Map(),
@@ -292,8 +296,40 @@ export function createMemoryRepo(opts: MemoryRepoOptions = {}): MemoryRepo {
           query,
         );
       },
+      async listByTask(taskId, query) {
+        return page(
+          select(query).filter((e) => taskIdsOf(e).includes(taskId)),
+          query,
+        );
+      },
       async listAll(query) {
         return page(select(query), query);
+      },
+    },
+
+    tasks: {
+      async list(o) {
+        return json(filterArchived(sortedTasks([...store.tasks.values()]), o));
+      },
+      async listByProject(projectId, o) {
+        return json(filterArchived(sortedTasks([...store.tasks.values()].filter((t) => t.projectId === projectId)), o));
+      },
+      async get(id) {
+        return json(store.tasks.get(id) ?? null);
+      },
+      async create(input: TaskInput) {
+        write("tasks.create");
+        const now = clock();
+        const row: StoredTask = { ...json(input), id: randomUUID(), createdAt: now };
+        store.tasks.set(row.id, row);
+        return json(row);
+      },
+      async update(id, patch) {
+        write("tasks.update");
+        const row = must(store.tasks.get(id), "task", id);
+        const next = { ...applyPatch(row, patch), id };
+        store.tasks.set(id, next);
+        return json(next);
       },
     },
 
@@ -396,6 +432,17 @@ export function createMemoryRepo(opts: MemoryRepoOptions = {}): MemoryRepo {
   }
 
   return repo;
+}
+
+/** Notion's order for tasks: Order, then creation time. */
+function sortedTasks(rows: StoredTask[]): StoredTask[] {
+  return rows.sort((a, b) => a.order - b.order || (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
+}
+
+function taskIdsOf(e: StoredHistoryEvent): string[] {
+  const data = e.data as { taskId?: unknown; taskIds?: unknown } | undefined;
+  const ids = [data?.taskId, ...(Array.isArray(data?.taskIds) ? data.taskIds : [])];
+  return ids.filter((x): x is string => typeof x === "string");
 }
 
 function stepIdsOf(e: StoredHistoryEvent): string[] {

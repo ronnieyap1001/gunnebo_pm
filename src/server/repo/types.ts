@@ -13,6 +13,7 @@ import type {
   ProjectField,
   State,
   Step,
+  Task,
 } from "@/domain/types";
 
 export interface ListOpts {
@@ -30,6 +31,16 @@ export interface StoredStep extends Step {
   stepKey: string;
   /** opId of the last write applied to this step (repeated writes with the same opId are skipped). */
   lastOp?: string;
+}
+
+/** A Gantt task as stored: the domain Task plus idempotency fields and the WBS copy kept for Notion. */
+export interface StoredTask extends Task {
+  /** opId of the action that created the task (a retried create finds it instead of adding it twice). */
+  createOp?: string;
+  /** opId of the last write applied to the task. */
+  lastOp?: string;
+  /** The WBS number last written for people browsing Notion. The app always derives its own from the outline. */
+  wbs?: string;
 }
 
 /**
@@ -58,6 +69,7 @@ export type ProjectFieldInput = Omit<ProjectField, "id">;
 export type ProjectInput = Omit<Project, "id" | "createdAt" | "updatedAt"> & { mirrors?: ProjectMirrors };
 export type StepInput = Omit<StoredStep, "id" | "createdAt" | "updatedAt"> & { mirrors?: StepMirrors };
 export type NoteInput = Omit<Note, "id" | "createdAt">;
+export type TaskInput = Omit<StoredTask, "id" | "createdAt">;
 
 export interface HistoryAppendInput extends Omit<HistoryEvent, "id" | "recordedAt"> {
   /** The user action this event belongs to. Used to keep retried batches from logging twice. */
@@ -167,8 +179,20 @@ export interface Repo {
     hasOp(opId: string): Promise<boolean>;
     listByStep(stepId: string, query?: HistoryQuery): Promise<Page<StoredHistoryEvent>>;
     listByProject(projectId: string, query?: HistoryQuery): Promise<Page<StoredHistoryEvent>>;
+    /** Events of one Gantt task (rows whose data.taskId is the task). */
+    listByTask(taskId: string, query?: HistoryQuery): Promise<Page<StoredHistoryEvent>>;
     /** Library/template events (no project) and everything else, newest first. */
     listAll(query?: HistoryQuery): Promise<Page<StoredHistoryEvent>>;
+  };
+
+  tasks: {
+    /** Every task of every project, in one paginated query (the Gantt shows all projects at once). */
+    list(opts?: ListOpts): Promise<StoredTask[]>;
+    listByProject(projectId: string, opts?: ListOpts): Promise<StoredTask[]>;
+    /** One task by id (archived included); null when it is gone or in Notion's trash. */
+    get(id: string): Promise<StoredTask | null>;
+    create(input: TaskInput): Promise<StoredTask>;
+    update(id: string, patch: Partial<TaskInput>): Promise<StoredTask>;
   };
 
   notes: {
@@ -215,7 +239,7 @@ export interface SetupStatus {
 
 export interface SetupStepResult {
   done: boolean;
-  /** e.g. "Created database Steps (5 of 8)". */
+  /** e.g. "Created database Steps (5 of 9)". */
   message: string;
 }
 

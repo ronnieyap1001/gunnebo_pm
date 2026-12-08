@@ -53,6 +53,7 @@ import {
   SOURCE_LABELS,
   STATE_CODES,
   STATE_LABELS,
+  TASK_STATUS_NOTION_LABELS,
   fromLabel,
   sanitizeSelectName,
   type DbKey,
@@ -70,6 +71,8 @@ import type {
   StepInput,
   StoredHistoryEvent,
   StoredStep,
+  StoredTask,
+  TaskInput,
 } from "./types";
 
 /** Files bigger than this are refused (Vercel's 4.5 MB request cap, Notion Free's 5 MiB per file). */
@@ -218,6 +221,12 @@ class Row {
   instant(pk: string): string | undefined {
     const v = this.v(pk);
     return v && v.type === "date" ? normInstant(v.date?.start) : undefined;
+  }
+  /** A calendar date ('YYYY-MM-DD'). A date with a time typed in Notion keeps the day it shows there. */
+  day(pk: string): string | null {
+    const v = this.v(pk);
+    const start = v && v.type === "date" ? v.date?.start : undefined;
+    return ymd(start?.slice(0, 10)) ?? null;
   }
   ids(pk: string): string[] {
     const v = this.v(pk);
@@ -384,6 +393,13 @@ function relatedStepIds(data: Record<string, unknown> | undefined, main: string 
   if (!Array.isArray(raw)) return [];
   const ids = raw.filter((x): x is string => typeof x === "string").map(normalizeId);
   return [...new Set(ids)].filter((id) => id !== main).slice(0, 100);
+}
+
+/** Gantt tasks an event belongs to (`data.taskId`, plus `data.taskIds` for a change to a whole outline branch). */
+function relatedTaskIds(data: Record<string, unknown> | undefined): string[] {
+  const raw = [data?.taskId, ...(Array.isArray(data?.taskIds) ? data.taskIds : [])];
+  const ids = raw.filter((x): x is string => typeof x === "string" && !!extractNotionId(x)).map(normalizeId);
+  return [...new Set(ids)].slice(0, 100);
 }
 
 // ---------------------------------------------------------------------------
@@ -920,6 +936,66 @@ export function createNotionRepo(notion: NotionLike, registry: RegistryHandle | 
     return w;
   }
 
+  // -- mapping: tasks ---------------------------------------------------------------
+  function toTask(r: Row): StoredTask {
+    const pct = r.num("percent");
+    const parent = r.text("parent").trim();
+    return compact({
+      id: r.id,
+      projectId: r.ids("project")[0] ?? "",
+      parentId: parent ? normalizeId(parent) : null,
+      order: r.num("order") ?? 0,
+      item: r.text("item"),
+      issueType: r.select("issueType") ?? "",
+      progress: r.text("progress"),
+      start: r.day("start"),
+      target: r.day("target"),
+      actionBy: r.text("actionBy"),
+      // Percent is a Notion percent number (0.5 = 50 %); typed in Notion it may be anything.
+      percent: pct === null || !Number.isFinite(pct) ? 0 : Math.min(100, Math.max(0, Math.round(pct * 100))),
+      status: fromLabel(TASK_STATUS_NOTION_LABELS, r.select("status")) ?? "OPEN",
+      closingNote: r.text("closingNote"),
+      closeDate: r.day("closeDate"),
+      dateAdded: r.day("dateAdded") ?? r.created.slice(0, 10),
+      lastModified: r.instant("lastModified") ?? r.edited,
+      archived: r.bool("archived"),
+      archivedAt: r.instant("archivedAt"),
+      archiveBatch: r.optText("archiveBatch"),
+      createOp: r.optText("createOp"),
+      lastOp: r.optText("lastOp"),
+      wbs: r.optText("wbs"),
+      createdAt: r.created,
+    } satisfies StoredTask);
+  }
+  async function taskWrites(e: DbEntry, t: Partial<TaskInput>): Promise<Writes> {
+    const w = new Writes(e);
+    if (has(t, "item")) w.title("item", t.item, "The item");
+    if (has(t, "projectId")) w.rel("project", [t.projectId]);
+    if (has(t, "parentId")) w.text("parent", t.parentId ?? "");
+    if (has(t, "order")) w.num("order", t.order);
+    if (has(t, "issueType")) {
+      await ensureOptions(e, "issueType", [t.issueType]);
+      w.select("issueType", t.issueType);
+    }
+    if (has(t, "progress")) w.text("progress", t.progress, "The progress");
+    if (has(t, "start")) w.instant("start", ymd(t.start));
+    if (has(t, "target")) w.instant("target", ymd(t.target));
+    if (has(t, "actionBy")) w.text("actionBy", t.actionBy, "Action by");
+    if (has(t, "percent")) w.num("percent", t.percent === undefined ? null : Math.round(t.percent) / 100);
+    if (has(t, "status") && t.status) w.select("status", TASK_STATUS_NOTION_LABELS[t.status]);
+    if (has(t, "closingNote")) w.text("closingNote", t.closingNote, "The closing note");
+    if (has(t, "closeDate")) w.instant("closeDate", ymd(t.closeDate));
+    if (has(t, "dateAdded")) w.instant("dateAdded", ymd(t.dateAdded));
+    if (has(t, "lastModified")) w.instant("lastModified", t.lastModified);
+    if (has(t, "archived")) w.bool("archived", t.archived);
+    if (has(t, "archivedAt")) w.instant("archivedAt", t.archivedAt);
+    if (has(t, "archiveBatch")) w.text("archiveBatch", t.archiveBatch);
+    if (has(t, "createOp")) w.text("createOp", t.createOp);
+    if (has(t, "lastOp")) w.text("lastOp", t.lastOp);
+    if (has(t, "wbs")) w.mirror("wbs", t.wbs);
+    return w;
+  }
+
   // -- mapping: history -----------------------------------------------------------
   function toHistory(r: Row): StoredHistoryEvent {
     const seq = r.num("seq") ?? 0;
@@ -1250,6 +1326,7 @@ export function createNotionRepo(notion: NotionLike, registry: RegistryHandle | 
             .rel("project", [row.projectId])
             .rel("step", [row.stepId])
             .rel("relatedSteps", relatedStepIds(row.data, row.stepId))
+            .rel("task", relatedTaskIds(row.data))
             .rel("milestone", [row.milestoneId])
             .text("milestoneKey", row.milestoneKey)
             .select("type", row.type)
@@ -1268,14 +1345,17 @@ export function createNotionRepo(notion: NotionLike, registry: RegistryHandle | 
           try {
             return toHistory(new Row(await createPage(e, w), e));
           } catch (err) {
-            // A related step that no longer exists must not lose the log row (Related steps is not hashed). Notion may
-            // answer that with 400 or 404 (a 404 first looks like a stale data source); if the data source really is
-            // stale, the retry below fails the same way and the whole call is redone with fresh ids.
-            const relId = e.props.relatedSteps;
-            const rel = w.props[relId];
+            // A related step or task that no longer exists must not lose the log row (Related steps and Task are not
+            // hashed: they repeat data.stepIds / data.taskId). Notion may answer that with 400 or 404 (a 404 first looks
+            // like a stale data source); if the data source really is stale, the retry below fails the same way and the
+            // whole call is redone with fresh ids.
+            const optional = [e.props.relatedSteps, e.props.task].filter((id) => {
+              const rel = id ? w.props[id] : undefined;
+              return !!rel && "relation" in rel && rel.relation.length > 0;
+            });
             const maybeRelated = isNotionCode(err, "validation_error") || (err instanceof StaleRegistry && err.kind === "dataSource");
-            if (!maybeRelated || !rel || !("relation" in rel) || rel.relation.length === 0) throw err;
-            w.props[relId] = { relation: [] };
+            if (!maybeRelated || optional.length === 0) throw err;
+            for (const id of optional) w.props[id] = { relation: [] };
             return toHistory(new Row(await createPage(e, w), e));
           }
         }),
@@ -1300,7 +1380,55 @@ export function createNotionRepo(notion: NotionLike, registry: RegistryHandle | 
         call(async (reg) =>
           extractNotionId(projectId) ? historyPage(reg, q, (e) => relContains(e, "project", projectId)) : { items: [], nextCursor: null },
         ),
+      listByTask: (taskId, q) =>
+        call(async (reg) =>
+          extractNotionId(taskId) ? historyPage(reg, q, (e) => relContains(e, "task", taskId)) : { items: [], nextCursor: null },
+        ),
       listAll: (q) => call((reg) => historyPage(reg, q)),
+    },
+
+    tasks: {
+      list: (opts) =>
+        call(async (reg) => {
+          const e = entry(reg, "tasks");
+          const pages = await queryAll(e, {
+            filter: opts?.includeArchived ? undefined : notArchived(e),
+            sorts: [
+              { property: e.props.order, direction: "ascending" },
+              { timestamp: "created_time", direction: "ascending" },
+            ],
+          });
+          return pages.map((p) => toTask(new Row(p, e)));
+        }),
+      listByProject: (projectId, opts) =>
+        call(async (reg) => {
+          const e = entry(reg, "tasks");
+          if (!extractNotionId(projectId)) return [];
+          const pages = await queryAll(e, {
+            filter: all(relContains(e, "project", projectId), opts?.includeArchived ? undefined : notArchived(e)),
+            sorts: [
+              { property: e.props.order, direction: "ascending" },
+              { timestamp: "created_time", direction: "ascending" },
+            ],
+          });
+          return pages.map((p) => toTask(new Row(p, e)));
+        }),
+      get: (id) =>
+        call(async (reg) => {
+          const e = entry(reg, "tasks");
+          const p = await getPage(e, id);
+          return p ? toTask(new Row(p, e)) : null;
+        }),
+      create: (input) =>
+        call(async (reg) => {
+          const e = entry(reg, "tasks");
+          return toTask(new Row(await createPage(e, await taskWrites(e, input)), e));
+        }),
+      update: (id, patch) =>
+        call(async (reg) => {
+          const e = entry(reg, "tasks");
+          return toTask(new Row(await updatePage(e, id, await taskWrites(e, patch)), e));
+        }),
     },
 
     notes: {
