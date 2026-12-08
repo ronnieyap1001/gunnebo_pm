@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
   Archive,
+  ChartGantt,
   DatabaseBackup,
   FileSpreadsheet,
   FolderKanban,
@@ -36,6 +37,7 @@ import { callAction, toastFailure } from "./action-call";
 const SCREENS = [
   { href: "/portfolio", label: "Portfolio", icon: LayoutGrid, keys: "G P" },
   { href: "/projects", label: "Projects", icon: FolderKanban, keys: "G R" },
+  { href: "/gantt", label: "Gantt", icon: ChartGantt, keys: "G G" },
   { href: "/library", label: "Milestone Library", icon: Library, keys: "G L" },
   { href: "/template", label: "Template Flow", icon: Workflow, keys: "G T" },
   { href: "/archive", label: "Archive", icon: Archive, keys: "G A" },

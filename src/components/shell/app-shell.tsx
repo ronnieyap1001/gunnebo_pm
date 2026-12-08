@@ -24,6 +24,7 @@ export function useShell(): ShellApi {
 const GO_TO: Record<string, string> = {
   p: "/portfolio",
   r: "/projects",
+  g: "/gantt",
   l: "/library",
   t: "/template",
   a: "/archive",
