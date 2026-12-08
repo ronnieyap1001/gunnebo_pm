@@ -1,5 +1,6 @@
 "use client";
 
+import { PROJECT_STATUS_LABEL } from "@/domain/types";
 /**
  * The task sheet left of the chart: one row per project (bold band with its roll-up), task (indented by outline
  * level) and "add a task" row. Rows are virtualised (only those on screen are drawn); the chart scrolls them
@@ -38,7 +39,7 @@ export interface Editing {
 
 export type SizedCol = ColDef & { w: number };
 
-const PROJECT_STATUS_LABELS: Readonly<Record<ProjectStatus, string>> = { ACTIVE: "Active", ON_HOLD: "On hold", CLOSED: "Closed" };
+const PROJECT_STATUS_LABELS: Readonly<Record<ProjectStatus, string>> = PROJECT_STATUS_LABEL;
 const INDENT = 16;
 
 export function cellId(rowIndex: number, col: ColKey): string {

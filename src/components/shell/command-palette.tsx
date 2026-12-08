@@ -35,10 +35,10 @@ import { paletteProjectsAction, paletteStepsAction, type PaletteProject, type Pa
 import { callAction, toastFailure } from "./action-call";
 
 const SCREENS = [
-  { href: "/portfolio", label: "Portfolio", icon: LayoutGrid, keys: "G P" },
+  { href: "/projects/portfolio", label: "Portfolio", icon: LayoutGrid, keys: "G P" },
   { href: "/projects", label: "Projects", icon: FolderKanban, keys: "G R" },
   { href: "/gantt", label: "Gantt", icon: ChartGantt, keys: "G G" },
-  { href: "/library", label: "Milestone Library", icon: Library, keys: "G L" },
+  { href: "/settings/library", label: "Milestone Library", icon: Library, keys: "G L" },
   { href: "/template", label: "Template Flow", icon: Workflow, keys: "G T" },
   { href: "/archive", label: "Archive", icon: Archive, keys: "G A" },
   { href: "/settings", label: "Settings", icon: Settings, keys: "G S" },
@@ -237,7 +237,7 @@ export function CommandPalette({
                       keywords={s.value && s.value !== "—" ? [s.value] : undefined}
                       onSelect={() =>
                         run(() =>
-                          router.push(`/projects/${encodeURIComponent(projectSteps.projectId)}?view=flow&node=${encodeURIComponent(s.id)}`),
+                          router.push(`/projects/${encodeURIComponent(projectSteps.projectId)}?node=${encodeURIComponent(s.id)}`),
                         )
                       }
                     >

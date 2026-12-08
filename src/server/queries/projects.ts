@@ -1,3 +1,4 @@
+import { isProjectFinished } from "@/domain/types";
 import "server-only";
 /**
  * Read models for the Projects table and the project page (Flow / List / History tabs, side panel).
@@ -110,6 +111,8 @@ export interface ProjectListRow {
   archived: boolean;
   /** Summary fields (showInSummary) with a value, in field order. */
   summary: { fieldId: string; label: string; display: string }[];
+  /** Raw values of the summary fields (empty ones too), for editing straight from the Projects table. */
+  values: Record<string, Value | null>;
   customer: string | null;
   projectType: string | null;
   progress: { done: number; applicable: number; pct: number };
@@ -138,6 +141,7 @@ export function buildProjectListRow(p: Project, fields: ProjectField[], template
     summary: details
       .filter((d) => d.showInSummary && !d.empty && !d.archived && d.fieldType !== "LONG_TEXT")
       .map((d) => ({ fieldId: d.fieldId, label: d.label, display: d.display })),
+    values: Object.fromEntries(details.filter((d) => d.showInSummary && !d.archived).map((d) => [d.fieldId, d.value])),
     customer: sys("customer"),
     projectType: sys("projectType"),
     progress: { done: progress.done, applicable: progress.applicable, pct: progress.pct },
@@ -352,7 +356,7 @@ export function buildProjectPage(input: {
       projectRevision: p.templateRevision ?? 0,
       templateChanged: p.setup === "READY" && (p.templateRevision ?? 0) < template.revision,
     },
-    suggestClose: !!closedDate && closedDate <= day.today && p.status !== "CLOSED" && !closed?.notApplicable,
+    suggestClose: !!closedDate && closedDate <= day.today && !isProjectFinished(p.status) && !closed?.notApplicable,
     version: `${p.updatedAt}|${template.revision}`,
     today: day.today,
   };

@@ -1,5 +1,6 @@
 "use client";
 
+import { PROJECT_STATUS_LABEL } from "@/domain/types";
 /**
  * The details of the selected row, docked right of the chart (MS Project's Task Details form): every field of a task
  * (long texts in full), its roll-up when it has subtasks, and its History. With a project row selected it shows the
@@ -28,7 +29,7 @@ import { isTempId } from "./api";
 import { SuggestInput } from "./editors";
 import type { Row, ViewModel } from "./model";
 
-const PROJECT_STATUS_LABELS = { ACTIVE: "Active", ON_HOLD: "On hold", CLOSED: "Closed" } as const;
+const PROJECT_STATUS_LABELS = PROJECT_STATUS_LABEL;
 
 export interface TaskPanelProps {
   open: boolean;

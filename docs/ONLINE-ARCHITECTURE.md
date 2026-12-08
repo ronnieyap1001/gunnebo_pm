@@ -63,7 +63,7 @@ System key (rich_text: `customer` | `projectType`), Archived (checkbox).
 |---|---|---|
 | Code | title | unique (app-enforced), upper-cased |
 | Name | rich_text | |
-| Status | select | Active / On hold / Closed |
+| Status | select | Active / On hold / Closed / Superseded / Cancelled |
 | Customer | select | mirror of the Customer detail field (filters in Notion) |
 | Project type | select | mirror |
 | Summary | rich_text | "SITA · AFL-Compact × 24 · Heathrow T5" mirror |

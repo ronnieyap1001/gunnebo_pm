@@ -1,3 +1,4 @@
+import { PROJECT_STATUS_LABEL } from "@/domain/types";
 import "server-only";
 /**
  * Projects: create (resumable job copying the template), edit details, archive/restore, reconcile mirrors.
@@ -58,7 +59,7 @@ import { attachmentCounts, buildCells, cellsEqual, currentMirror, progressOfCell
 import { listProjectFields } from "./projectFields";
 
 export const PROJECT_CODE_PATTERN = /^[A-Z0-9][A-Z0-9-]{1,19}$/;
-export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = { ACTIVE: "Active", ON_HOLD: "On hold", CLOSED: "Closed" };
+export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = PROJECT_STATUS_LABEL;
 
 /** Trimmed and upper-cased; AppError VALIDATION unless it matches ^[A-Z0-9][A-Z0-9-]{1,19}$. */
 export function normalizeProjectCode(raw: unknown): string {

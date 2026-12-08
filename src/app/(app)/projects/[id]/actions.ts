@@ -320,7 +320,7 @@ export async function layoutAction(
 ): Promise<ActionResult<Flow["nodes"]>> {
   return runAction(opId, async (ctx) => {
     const i = parse(z.object({ projectId: Id, viewportWidth: z.number().finite().optional() }), input);
-    const flow = await layoutProject(ctx, i.projectId, { wrap: true, viewportWidth: i.viewportWidth });
+    const flow = await layoutProject(ctx, i.projectId, { vertical: true, viewportWidth: i.viewportWidth });
     return flow.nodes;
   });
 }

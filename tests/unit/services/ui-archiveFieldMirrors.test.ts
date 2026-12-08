@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { archiveProjectFieldAction, restoreProjectFieldAction } from "@/app/(app)/library/actions";
+import { archiveProjectFieldAction, restoreProjectFieldAction } from "@/app/(app)/settings/library/actions";
 import type { ProjectInput, ProjectMirrors } from "@/server/repo/types";
 import { EV, type Ctx } from "@/server/services/context";
 import {

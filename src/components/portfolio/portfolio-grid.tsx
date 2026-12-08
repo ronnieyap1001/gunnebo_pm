@@ -4,7 +4,7 @@ import { memo, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Clock } from "lucide-react";
 import { STATE_META, stateFromCode } from "@/domain/state";
-import type { StateCode } from "@/domain/types";
+import { isProjectFinished, PROJECT_STATUS_LABEL, type StateCode } from "@/domain/types";
 import type { PortfolioColumn, PortfolioRow } from "@/server/queries";
 import { cn } from "@/lib/utils";
 import { ProgressMini } from "@/components/projects/status-pill";
@@ -12,7 +12,7 @@ import { seqLabel, type GridTooltipHandle, type TipTarget } from "./cell-tooltip
 
 /** Cell box: 20×20, with scroll margins so keyboard focus never hides under the sticky header or left block. */
 const CELL =
-  "relative mx-auto flex size-5 items-center justify-center rounded-[3px] outline-none scroll-mt-[176px] scroll-ml-[312px] scroll-mr-2 scroll-mb-2 hover:ring-1 hover:ring-foreground/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background";
+  "relative mx-auto flex size-5 items-center justify-center rounded-[3px] outline-none scroll-mt-[84px] scroll-ml-[352px] scroll-mr-2 scroll-mb-2 hover:ring-1 hover:ring-foreground/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background";
 
 const FILL: Record<StateCode, string> = {
   NS: "state-ns border border-[var(--s-border)] bg-[var(--s-bg)]",
@@ -53,7 +53,7 @@ function Glyph({ s }: { s: StateCode }) {
 }
 
 function cellHref(projectId: string, stepId: string): string {
-  return `/projects/${encodeURIComponent(projectId)}?view=flow&node=${encodeURIComponent(stepId)}`;
+  return `/projects/${encodeURIComponent(projectId)}?node=${encodeURIComponent(stepId)}`;
 }
 
 interface GridProps {
@@ -63,8 +63,9 @@ interface GridProps {
 }
 
 /**
- * Portfolio grid: a plain table with a sticky header (vertical, numbered milestone names) and a sticky left block.
- * Every cell is a link to `/projects/{id}?view=flow&node={stepId}`. One delegated set of listeners handles the
+ * Portfolio grid: a plain table with projects as columns (sticky header: code, name, % done) and milestones as rows
+ * (sticky left block: numbered milestone names, read left to right).
+ * Every cell is a link to `/projects/{id}?node={stepId}`. One delegated set of listeners handles the
  * tooltip, clicks and the roving keyboard focus (arrow keys, Home/End, Enter), so hovering never re-renders it.
  */
 export const PortfolioGrid = memo(function PortfolioGrid({ columns, rows, tooltip }: GridProps) {
@@ -130,32 +131,33 @@ export const PortfolioGrid = memo(function PortfolioGrid({ columns, rows, toolti
     let r = Number(el.dataset.r);
     let c = Number(el.dataset.c);
     const lastRow = rows.length - 1;
+    // Milestones run down the rows and projects across the columns: r is the project, c the milestone.
     switch (e.key) {
-      case "ArrowRight":
+      case "ArrowDown":
         c = Math.min(otherCol, c + 1);
         break;
-      case "ArrowLeft":
+      case "ArrowUp":
         c = Math.max(0, c - 1);
         break;
-      case "ArrowDown":
+      case "ArrowRight":
         r = Math.min(lastRow, r + 1);
         break;
-      case "ArrowUp":
+      case "ArrowLeft":
         r = Math.max(0, r - 1);
         break;
       case "Home":
-        c = 0;
-        if (e.ctrlKey) r = 0;
+        r = 0;
+        if (e.ctrlKey) c = 0;
         break;
       case "End":
-        c = otherCol;
-        if (e.ctrlKey) r = lastRow;
+        r = lastRow;
+        if (e.ctrlKey) c = otherCol;
         break;
       case "PageDown":
-        r = Math.min(lastRow, r + 10);
+        c = Math.min(otherCol, c + 10);
         break;
       case "PageUp":
-        r = Math.max(0, r - 10);
+        c = Math.max(0, c - 10);
         break;
       case "Escape":
         tooltip.current?.hide();
@@ -207,128 +209,119 @@ export const PortfolioGrid = memo(function PortfolioGrid({ columns, rows, toolti
     >
       <table
         className="border-separate border-spacing-0 text-xs"
-        aria-label="Portfolio: projects by milestone"
-        aria-rowcount={rows.length + 1}
+        aria-label="Portfolio: milestones by project"
+        aria-rowcount={columns.length + 2}
       >
         <thead>
           <tr>
             <th
               scope="col"
-              className="sticky top-0 left-0 z-30 h-[168px] w-[300px] min-w-[300px] border-r border-b bg-background px-3 pb-2 text-left align-bottom font-medium text-muted-foreground"
+              className="sticky top-0 left-0 z-30 h-[76px] w-[340px] min-w-[340px] border-r border-b bg-background px-3 pb-2 text-left align-bottom font-medium text-muted-foreground"
             >
-              <div className="flex items-end justify-between">
-                <span>Project</span>
-                <span>% done</span>
-              </div>
+              Milestone
             </th>
-            {columns.map((col, ci) => (
+            {rows.map((row) => (
               <th
-                key={col.milestoneId}
+                key={row.projectId}
                 scope="col"
-                data-h={ci}
-                className={cn(
-                  "sticky top-0 z-20 h-[168px] w-[22px] min-w-[22px] border-b bg-background p-0 align-bottom font-normal",
-                  col.seq % 10 === 0 && "border-r border-r-border/60",
-                )}
+                className="sticky top-0 z-20 h-[76px] w-[104px] min-w-[104px] max-w-[104px] border-r border-b border-r-border/60 bg-background px-1.5 pb-1.5 text-left align-bottom font-normal"
               >
-                <div className="flex h-[164px] w-[22px] items-end justify-center pb-1.5">
-                  <span className="max-h-[156px] rotate-180 truncate text-[11px] leading-[22px] whitespace-nowrap text-muted-foreground [writing-mode:vertical-rl]">
-                    <span className="font-medium text-foreground tabular-nums">{seqLabel(col.seq)}</span> {col.name}
-                  </span>
+                <a
+                  href={`/projects/${encodeURIComponent(row.projectId)}`}
+                  tabIndex={-1}
+                  className="block truncate font-mono text-[11px] font-semibold hover:underline"
+                  title={`${row.code} ${row.name}`}
+                >
+                  {row.code}
+                </a>
+                <div className="line-clamp-2 text-[11px] leading-tight" title={row.name}>
+                  {row.name}
                 </div>
+                <div className="truncate text-[10px] text-muted-foreground" title={row.customer ?? undefined}>
+                  {row.status !== "ACTIVE" ? PROJECT_STATUS_LABEL[row.status] : (row.customer ?? "No customer")}
+                </div>
+                <ProgressMini
+                  pct={row.progress.pct}
+                  done={row.progress.done}
+                  applicable={row.progress.applicable}
+                  barClassName="w-9"
+                  className="mt-0.5 gap-1"
+                />
               </th>
             ))}
-            <th
-              scope="col"
-              data-h={-1}
-              className="sticky top-0 z-20 h-[168px] w-[34px] min-w-[34px] border-b border-l bg-background p-0 pr-2 align-bottom font-normal"
-            >
-              <div className="flex h-[164px] items-end justify-center pb-1.5">
-                <span className="rotate-180 text-[11px] leading-[22px] font-medium text-foreground [writing-mode:vertical-rl]">Other</span>
-              </div>
-            </th>
           </tr>
         </thead>
         <tbody>
-          {rows.map((row, ri) => (
-            <tr key={row.projectId} className="group/row">
-              <th
-                scope="row"
-                className="sticky left-0 z-10 h-9 w-[300px] min-w-[300px] max-w-[300px] border-r border-b border-b-border/60 bg-background px-3 py-1 text-left font-normal group-hover/row:bg-muted"
-              >
-                <div className="flex items-center gap-2">
-                  <a
-                    href={`/projects/${encodeURIComponent(row.projectId)}`}
-                    tabIndex={-1}
-                    className="w-[66px] shrink-0 truncate font-mono text-[11px] font-semibold hover:underline"
-                    title={row.code}
-                  >
-                    {row.code}
-                  </a>
-                  <div className="min-w-0 flex-1 leading-tight">
-                    <div className="truncate text-[12.5px]" title={row.name}>
-                      {row.name}
-                    </div>
-                    <div className="truncate text-[11px] text-muted-foreground">
-                      {row.customer ?? "No customer"}
-                      {row.status !== "ACTIVE" ? <> · {row.status === "ON_HOLD" ? "On hold" : "Closed"}</> : null}
-                    </div>
-                  </div>
-                  <ProgressMini
-                    pct={row.progress.pct}
-                    done={row.progress.done}
-                    applicable={row.progress.applicable}
-                    barClassName="w-8"
-                    className="shrink-0 gap-1"
-                  />
-                </div>
-              </th>
-              {row.cells.map((cell, ci) => {
-                const col = columns[ci];
-                const first = ri === 0 && ci === 0;
-                const tenth = col.seq % 10 === 0;
-                if (!cell) {
-                  const closed = row.status === "CLOSED";
+          {columns.map((col, ci) => {
+            const tenth = col.seq % 10 === 0;
+            const sep = tenth ? "border-b-border" : "border-b-border/60";
+            return (
+              <tr key={col.milestoneId} className="group/row">
+                <th
+                  scope="row"
+                  data-h={ci}
+                  className={cn(
+                    "sticky left-0 z-10 h-6 w-[340px] min-w-[340px] max-w-[340px] border-r border-b bg-background px-3 text-left font-normal group-hover/row:bg-muted",
+                    sep,
+                  )}
+                >
+                  <span className="block truncate text-[12px] text-muted-foreground">
+                    <span className="inline-block w-7 font-medium text-foreground tabular-nums">{seqLabel(col.seq)}</span>
+                    <span className="text-foreground">{col.name}</span>
+                  </span>
+                </th>
+                {rows.map((row, ri) => {
+                  const cell = row.cells[ci];
+                  const first = ri === 0 && ci === 0;
+                  const tdClass = cn("border-r border-b border-r-border/40 p-px group-hover/row:bg-muted", sep);
+                  if (!cell) {
+                    const closed = isProjectFinished(row.status);
+                    return (
+                      <td key={row.projectId} className={tdClass}>
+                        <a
+                          href={`/projects/${encodeURIComponent(row.projectId)}`}
+                          data-r={ri}
+                          data-c={ci}
+                          tabIndex={first ? 0 : -1}
+                          aria-label={`${row.code}, ${seqLabel(col.seq)} ${col.name}: ${closed ? "not in this project" : "not in this project, sync from template to add it"}`}
+                          className={cn(CELL, !closed && "border border-border")}
+                          style={closed ? undefined : HATCH_STYLE}
+                        >
+                          {closed ? <span className="text-muted-foreground/70">—</span> : null}
+                        </a>
+                      </td>
+                    );
+                  }
+                  const label = STATE_META[stateFromCode(cell.s)].label;
                   return (
-                    <td
-                      key={col.milestoneId}
-                      className={cn("border-b border-b-border/60 p-px group-hover/row:bg-muted", tenth && "border-r border-r-border/60")}
-                    >
+                    <td key={row.projectId} className={tdClass}>
                       <a
-                        href={`/projects/${encodeURIComponent(row.projectId)}`}
+                        href={cellHref(row.projectId, cell.id)}
                         data-r={ri}
                         data-c={ci}
                         tabIndex={first ? 0 : -1}
-                        aria-label={`${row.code}, ${seqLabel(col.seq)} ${col.name}: ${closed ? "not in this project" : "not in this project, sync from template to add it"}`}
-                        className={cn(CELL, !closed && "border border-border")}
-                        style={closed ? undefined : HATCH_STYLE}
+                        aria-label={`${row.code}, ${seqLabel(col.seq)} ${col.name}: ${cell.v && cell.v !== "—" ? `${cell.v}, ` : ""}${label}${cell.cur ? ", current" : ""}`}
+                        className={cn(CELL, FILL[cell.s])}
                       >
-                        {closed ? <span className="text-muted-foreground/70">—</span> : null}
+                        <Glyph s={cell.s} />
+                        {cell.cur ? <span className={CURRENT_DOT} aria-hidden /> : null}
                       </a>
                     </td>
                   );
-                }
-                const label = STATE_META[stateFromCode(cell.s)].label;
-                return (
-                  <td
-                    key={col.milestoneId}
-                    className={cn("border-b border-b-border/60 p-px group-hover/row:bg-muted", tenth && "border-r border-r-border/60")}
-                  >
-                    <a
-                      href={cellHref(row.projectId, cell.id)}
-                      data-r={ri}
-                      data-c={ci}
-                      tabIndex={first ? 0 : -1}
-                      aria-label={`${row.code}, ${seqLabel(col.seq)} ${col.name}: ${cell.v && cell.v !== "—" ? `${cell.v}, ` : ""}${label}${cell.cur ? ", current" : ""}`}
-                      className={cn(CELL, FILL[cell.s])}
-                    >
-                      <Glyph s={cell.s} />
-                      {cell.cur ? <span className={CURRENT_DOT} aria-hidden /> : null}
-                    </a>
-                  </td>
-                );
-              })}
-              <td className="border-b border-l border-b-border/60 p-px pr-2 group-hover/row:bg-muted">
+                })}
+              </tr>
+            );
+          })}
+          <tr className="group/row">
+            <th
+              scope="row"
+              data-h={-1}
+              className="sticky left-0 z-10 h-7 w-[340px] min-w-[340px] max-w-[340px] border-t border-r border-b bg-background px-3 text-left text-[12px] font-medium group-hover/row:bg-muted"
+            >
+              Other steps
+            </th>
+            {rows.map((row, ri) => (
+              <td key={row.projectId} className="border-t border-r border-b border-r-border/40 p-px group-hover/row:bg-muted">
                 {row.other.count && row.other.stepIds[0] ? (
                   <a
                     href={cellHref(row.projectId, row.other.stepIds[0])}
@@ -357,8 +350,8 @@ export const PortfolioGrid = memo(function PortfolioGrid({ columns, rows, toolti
                   </span>
                 )}
               </td>
-            </tr>
-          ))}
+            ))}
+          </tr>
         </tbody>
       </table>
     </div>

@@ -636,11 +636,11 @@ export async function archiveTemplateEdge(ctx: Ctx, edgeId: string): Promise<voi
   await saveTemplateFlow(ctx, flow);
 }
 
-/** Auto-layout of the active template nodes (left to right, optionally wrapped). No history, no revision. */
-export async function layoutTemplate(ctx: Ctx, opts: { wrap?: boolean; viewportWidth?: number } = {}): Promise<Flow> {
+/** Auto-layout of the active template nodes (top to bottom, or left to right optionally wrapped). No history, no revision. */
+export async function layoutTemplate(ctx: Ctx, opts: { vertical?: boolean; wrap?: boolean; viewportWidth?: number } = {}): Promise<Flow> {
   const template = await getTemplate(ctx.repo);
   const ids = templateFlowOrder(template);
-  const positions = autoLayout(ids, template.flow.edges, { wrap: opts.wrap === true, viewportWidth: viewportWidthOf(opts.viewportWidth) });
+  const positions = autoLayout(ids, template.flow.edges, { vertical: opts.vertical === true, wrap: opts.wrap === true, viewportWidth: viewportWidthOf(opts.viewportWidth) });
   const flow: Flow = { nodes: { ...template.flow.nodes, ...positions }, edges: template.flow.edges };
   await saveTemplateFlow(ctx, flow);
   return flow;

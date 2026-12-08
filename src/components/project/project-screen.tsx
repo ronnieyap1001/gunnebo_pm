@@ -118,7 +118,7 @@ function ProjectScreenInner({ data, readAt, timeZone, displayName, initialView, 
 
   const setMode = useCallback((m: ProjectViewMode) => {
     setModeState(m);
-    updateUrl({ view: m === "flow" ? null : m });
+    updateUrl({ view: m === "list" ? null : m });
   }, []);
 
   const [focusValue, setFocusValue] = useState(true);
@@ -223,7 +223,7 @@ function ProjectScreenInner({ data, readAt, timeZone, displayName, initialView, 
       },
       h: (e) => {
         e.preventDefault();
-        setMode(mode === "history" ? "flow" : "history");
+        setMode(mode === "history" ? "list" : "history");
       },
       "?": (e) => {
         e.preventDefault();

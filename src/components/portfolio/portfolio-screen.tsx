@@ -1,5 +1,6 @@
 "use client";
 
+import { PROJECT_STATUSES } from "@/domain/types";
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -13,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/common/empty-state";
 import { StateLegend } from "@/components/state/state-badge";
 import { PageHeader } from "@/components/shell/page-header";
+import { ProjectsTabs } from "@/components/projects/projects-tabs";
 import { Kbd } from "@/components/shell/kbd";
 import { useNow } from "@/components/shell/use-now";
 import { GridTooltip, type GridTooltipHandle } from "./cell-tooltip";
@@ -29,6 +31,8 @@ const STATUS_CHIPS: { id: ProjectStatus; label: string }[] = [
   { id: "ACTIVE", label: "Active" },
   { id: "ON_HOLD", label: "On hold" },
   { id: "CLOSED", label: "Closed" },
+  { id: "SUPERSEDED", label: "Superseded" },
+  { id: "CANCELLED", label: "Cancelled" },
 ];
 
 /** A dialog or menu (palette, shortcut list, a filter list…) is open: screen keys stay quiet. */
@@ -117,7 +121,7 @@ export function PortfolioScreen({
       return;
     }
     const saved = readStorage(FILTERS_KEY);
-    if (saved && saved !== servedKey) startTransition(() => router.replace(`/portfolio?${saved}`, { scroll: false }));
+    if (saved && saved !== servedKey) startTransition(() => router.replace(`/projects/portfolio?${saved}`, { scroll: false }));
   }, [hasUrlFilters, servedKey, router]);
 
   /** Applies a change to the latest requested filters (functional, so quick successive changes all count). */
@@ -130,7 +134,7 @@ export function PortfolioScreen({
     const qs = serializePortfolioQuery(next);
     writeStorage(FILTERS_KEY, qs);
     tooltip.current?.hide();
-    startTransition(() => router.replace(qs ? `/portfolio?${qs}` : "/portfolio", { scroll: false }));
+    startTransition(() => router.replace(qs ? `/projects/portfolio?${qs}` : "/projects/portfolio", { scroll: false }));
   }
 
   function toggleStatus(s: ProjectStatus) {
@@ -194,7 +198,8 @@ export function PortfolioScreen({
   return (
     <main className="flex h-svh min-h-0 flex-col">
       <PageHeader
-        title="Portfolio"
+        title="Projects"
+        tabs={<ProjectsTabs />}
         description="Every project by milestone. Hover a square for details; click it to open that milestone."
         actions={
           <Button
@@ -326,7 +331,7 @@ export function PortfolioScreen({
                     clearSearch();
                     navigate((cur) => ({
                       ...DEFAULT_QUERY,
-                      status: ["ACTIVE", "ON_HOLD", "CLOSED"],
+                      status: [...PROJECT_STATUSES],
                       waiting: cur.waiting,
                       dated: cur.dated,
                     }));

@@ -1,5 +1,6 @@
 /**
- * Auto-layout (left to right) with dagre, optionally wrapped into rows so a long chain (the 64-step seed) fits
+ * Auto-layout with dagre: top to bottom (`vertical`, one column with branches side by side), or left to right,
+ * optionally wrapped into rows so a long chain (the 64-step seed) fits
  * the screen. Positions are the top-left corners of the node cards, as React Flow expects, and the layout's
  * bounding box starts at (0, 0). Deterministic for the same input.
  */
@@ -22,7 +23,7 @@ export function ranksPerRow(viewportWidth: number = DEFAULT_VIEWPORT_WIDTH, rank
 export function autoLayout(
   nodeIds: string[],
   edges: FlowEdge[],
-  opts?: { wrap?: boolean; viewportWidth?: number; ranksep?: number; nodesep?: number },
+  opts?: { vertical?: boolean; wrap?: boolean; viewportWidth?: number; ranksep?: number; nodesep?: number },
 ): Record<string, Position> {
   const ids = [...new Set(nodeIds)];
   if (ids.length === 0) return {};
@@ -30,7 +31,7 @@ export function autoLayout(
   const nodesep = opts?.nodesep ?? DEFAULT_NODESEP;
 
   const g = new dagre.graphlib.Graph();
-  g.setGraph({ rankdir: "LR", nodesep, ranksep, marginx: 0, marginy: 0 });
+  g.setGraph({ rankdir: opts?.vertical ? "TB" : "LR", nodesep, ranksep, marginx: 0, marginy: 0 });
   g.setDefaultEdgeLabel(() => ({}));
   const set = new Set(ids);
   for (const id of ids) g.setNode(id, { width: NODE_WIDTH, height: NODE_HEIGHT });
@@ -47,7 +48,7 @@ export function autoLayout(
     raw[id] = { x: n.x - NODE_WIDTH / 2, y: n.y - NODE_HEIGHT / 2 };
   }
 
-  if (!opts?.wrap) return normalise(raw);
+  if (!opts?.wrap || opts.vertical) return normalise(raw);
 
   // Rank index = position of the node's column among the distinct columns (all nodes of a rank share x in LR).
   const columns = [...new Set(ids.map((id) => round(raw[id].x)))].sort((a, b) => a - b);

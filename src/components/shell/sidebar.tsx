@@ -10,7 +10,6 @@ import {
   FolderKanban,
   Keyboard,
   LayoutGrid,
-  Library,
   LogOut,
   Moon,
   PanelLeftClose,
@@ -30,10 +29,8 @@ import { Kbd } from "./kbd";
 import { useIsMac } from "./use-now";
 
 const MAIN_NAV = [
-  { href: "/portfolio", label: "Portfolio", icon: LayoutGrid, keys: "G P" },
   { href: "/projects", label: "Projects", icon: FolderKanban, keys: "G R" },
   { href: "/gantt", label: "Gantt", icon: ChartGantt, keys: "G G" },
-  { href: "/library", label: "Milestone Library", icon: Library, keys: "G L" },
   { href: "/template", label: "Template Flow", icon: Workflow, keys: "G T" },
 ];
 

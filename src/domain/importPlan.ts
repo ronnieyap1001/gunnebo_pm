@@ -182,7 +182,7 @@ export function planTemplateImport(
   for (const [id, p] of Object.entries(tpl.flow.nodes)) nodes[id] = { x: p.x, y: p.y };
   const withPosition = file.milestones.filter((fm) => fm.position);
   if (withPosition.length === 0) {
-    Object.assign(nodes, autoLayout(fileNodeIds, edges.filter(isActiveEdge), { wrap: true }));
+    Object.assign(nodes, autoLayout(fileNodeIds, edges.filter(isActiveEdge), { vertical: true }));
   } else {
     const missing: string[] = [];
     for (const fm of file.milestones) {

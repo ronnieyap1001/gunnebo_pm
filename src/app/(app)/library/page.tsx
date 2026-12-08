@@ -1,16 +1,11 @@
-import { requireReadyStorage } from "@/server/guards";
-import { getLibraryView } from "@/server/queries";
-import { LibraryScreen } from "@/components/library/library-screen";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "Milestone Library" };
+type SearchParams = Record<string, string | string[] | undefined>;
 
-function one(v: string | string[] | undefined): string | null {
-  return typeof v === "string" && v ? v : null;
-}
-
-export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireReadyStorage();
-  const [view, sp] = await Promise.all([getLibraryView(), searchParams]);
-  const tab = one(sp.tab) === "project-fields" ? "project-fields" : "milestones";
-  return <LibraryScreen view={view} initial={{ tab, m: one(sp.m), f: one(sp.f) }} />;
+/** Milestone Library moved under Settings: keep old bookmarks working, filters included. */
+export default async function OldLibrary({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(await searchParams)) for (const x of [v].flat()) if (typeof x === "string") sp.append(k, x);
+  const qs = sp.toString();
+  redirect(qs ? `/settings/library?${qs}` : "/settings/library");
 }

@@ -64,7 +64,7 @@ export function StepDefinition({ step }: { step: StepView }) {
         </p>
         {!step.notInTemplate && step.milestoneId ? (
           <Link
-            href={`/library?tab=milestones&m=${encodeURIComponent(step.milestoneId)}`}
+            href={`/settings/library?tab=milestones&m=${encodeURIComponent(step.milestoneId)}`}
             className="inline-flex items-center gap-1 text-xs font-medium text-foreground underline-offset-4 hover:underline"
           >
             Edit in Library <ExternalLink className="size-3" aria-hidden />

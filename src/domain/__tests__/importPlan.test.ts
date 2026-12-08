@@ -110,10 +110,10 @@ describe("planTemplateImport: the seed into an empty library", () => {
     expect(plan.summary.projectFieldsAdded).toHaveLength(7);
   });
 
-  it("lays the chain out with the wrapped auto-layout (no positions in the seed)", () => {
+  it("lays the chain out top to bottom in one column (no positions in the seed)", () => {
     const ids = file.milestones.map((m) => `key:${m.key}`);
     ids.forEach((id, i) => {
-      expect(plan.flow.nodes[id]).toEqual({ x: (i % 12) * 224, y: Math.floor(i / 12) * 136 });
+      expect(plan.flow.nodes[id]).toEqual({ x: 0, y: i * 96 });
     });
   });
 
@@ -234,9 +234,9 @@ describe("planTemplateImport: replacing the template", () => {
     const kept = lib.template.flow.edges.filter((e) => plan.flow.edges.some((p) => p.id === e.id && !p.archivedAt));
     expect(kept).toHaveLength(61);
 
-    // The archived milestone keeps its position; the new one is placed by the wrapped layout.
+    // The archived milestone keeps its position; the new one is placed by the vertical layout.
     expect(plan.flow.nodes["id-project-closed"]).toEqual(lib.template.flow.nodes["id-project-closed"]);
-    expect(plan.flow.nodes["key:credit-check"]).toEqual({ x: 224, y: 0 });
+    expect(plan.flow.nodes["key:credit-check"]).toEqual({ x: 0, y: 96 });
   });
 
   it("restores an archived milestone and an archived arrow found in the file", () => {
@@ -276,7 +276,7 @@ describe("planTemplateImport: replacing the template", () => {
     file.milestones.push({ key: "extra", name: "Extra", fieldType: "TEXT", order: 65, choices: [] });
     const mixed = planTemplateImport(lib, file, LATER, counter("x"));
     expect(mixed.flow.nodes["id-pm-assigned"]).toEqual(lib.template.flow.nodes["id-pm-assigned"]);
-    expect(mixed.flow.nodes["key:extra"]).toEqual({ x: 0, y: 7 + 56 + 80 });
+    expect(mixed.flow.nodes["key:extra"]).toEqual({ x: 0, y: 96 + 56 + 80 }); // below the lowest card (pm-assigned keeps its seed spot)
   });
 });
 

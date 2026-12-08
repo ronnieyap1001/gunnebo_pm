@@ -1,3 +1,4 @@
+import { PROJECT_STATUS_LABEL } from "@/domain/types";
 import "server-only";
 /**
  * Portfolio grid and "My open items". Reads only the Projects data source: every cell is derived from the
@@ -100,7 +101,7 @@ export interface PortfolioData {
   today: string;
 }
 
-const STATUS_LABEL: Record<ProjectStatus, string> = { ACTIVE: "Active", ON_HOLD: "On hold", CLOSED: "Closed" };
+const STATUS_LABEL: Record<ProjectStatus, string> = PROJECT_STATUS_LABEL;
 const SHORT_VALUE = 24;
 
 function resolveFilters(f: PortfolioFilters | undefined): PortfolioData["filters"] {

@@ -13,7 +13,7 @@ import {
   MoveRight,
   Plus,
   RefreshCw,
-  Rows3,
+  MoveDown,
   Upload,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -90,7 +90,8 @@ export function TemplateToolbar({
   onNew: () => void;
   layoutMenuOpen: boolean;
   onLayoutMenuOpenChange: (open: boolean) => void;
-  onLayout: (wrap: boolean) => void;
+  /** true: top to bottom; false: left to right. */
+  onLayout: (vertical: boolean) => void;
   onFit: () => void;
   onExport: () => void;
   exporting: boolean;
@@ -131,18 +132,18 @@ export function TemplateToolbar({
         </Tip>
         <DropdownMenuContent align="start" className="w-64">
           <DropdownMenuLabel className="text-xs text-muted-foreground">Auto-layout (you can undo it)</DropdownMenuLabel>
+          <DropdownMenuItem onSelect={() => onLayout(true)}>
+            <MoveDown aria-hidden />
+            <span className="flex flex-col">
+              <span>Top → Bottom</span>
+              <span className="text-xs text-muted-foreground">One vertical column, branches side by side</span>
+            </span>
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => onLayout(false)}>
             <MoveRight aria-hidden />
             <span className="flex flex-col">
               <span>Left → Right</span>
               <span className="text-xs text-muted-foreground">One long row, branches stacked</span>
-            </span>
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => onLayout(true)}>
-            <Rows3 aria-hidden />
-            <span className="flex flex-col">
-              <span>Wrapped</span>
-              <span className="text-xs text-muted-foreground">Left → Right in rows that fit the screen</span>
             </span>
           </DropdownMenuItem>
         </DropdownMenuContent>

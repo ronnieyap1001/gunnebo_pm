@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { Archive, CornerDownRight, Maximize, PanelRight, Plus, Trash2 } from "lucide-react";
 import { FIELD_TYPE_META } from "@/domain/fieldTypes";
 import { wouldCreateCycle } from "@/domain/graph";
-import { autoLayout, ranksPerRow } from "@/domain/layout";
+import { autoLayout } from "@/domain/layout";
 import { defaultPositions } from "@/domain/snapshot";
 import { FIELD_TYPES, type Choice, type FieldType, type FlowEdge, type Position } from "@/domain/types";
 import type { MilestoneRow, TemplateView } from "@/server/queries";
@@ -425,6 +425,16 @@ function TemplateEditor({ view, initialSelectedId, resume }: TemplateScreenProps
       const width = controls.viewportWidth();
       const minX = Math.min(...ps.map(([, p]) => p.x));
       const chartWidth = Math.max(...ps.map(([, p]) => p.x)) - minX + NODE_W;
+      const height = wrapperRef.current?.querySelector(".react-flow")?.clientHeight ?? 800;
+      const minY = Math.min(...ps.map(([, p]) => p.y));
+      const chartHeight = Math.max(...ps.map(([, p]) => p.y)) - minY + NODE_H;
+      if (chartHeight * 0.3 > height) {
+        // A tall (top to bottom) chart: show its start at a readable size.
+        const span = Math.max(4, Math.floor(height / (0.8 * (NODE_H + 40)))) * (NODE_H + 40);
+        const start = ps.filter(([, p]) => p.y < minY + span).map(([id]) => ({ id }));
+        window.setTimeout(() => rf.fitView({ nodes: start, padding: FIT_PADDING, maxZoom: 1, duration: 300 }), 250);
+        return false;
+      }
       if (chartWidth * 0.3 <= width) {
         fitSoon();
         return true;
@@ -438,7 +448,7 @@ function TemplateEditor({ view, initialSelectedId, resume }: TemplateScreenProps
   );
 
   const layout = useCallback(
-    (wrap: boolean) => {
+    (vertical: boolean) => {
       const s = stateRef.current;
       if (!s.rows.length) return;
       const previous: Record<string, Position> = {};
@@ -450,14 +460,14 @@ function TemplateEditor({ view, initialSelectedId, resume }: TemplateScreenProps
       const next = autoLayout(
         s.rows.map((r) => r.id),
         s.edges,
-        { wrap, viewportWidth },
+        { vertical, viewportWidth },
       );
       const all = fitLayout(next);
       runWrite({
         optimistic: () => apply({ type: "move", positions: next }),
-        run: (opId) => layoutTemplateAction(opId, { wrap, viewportWidth }),
+        run: (opId) => layoutTemplateAction(opId, { wrap: false, vertical, viewportWidth }),
         onSuccess: () =>
-          toast.success(wrap ? "Arranged in rows that fit the screen" : "Arranged left to right", {
+          toast.success(vertical ? "Arranged top to bottom" : "Arranged left to right", {
             description: all ? undefined : "Showing the start of the flow. Press F to see all of it.",
             duration: 8000,
             action: {
@@ -474,29 +484,6 @@ function TemplateEditor({ view, initialSelectedId, resume }: TemplateScreenProps
   );
 
   /**
-   * First visit after the seed (or an import without positions): the importer wrapped the flow for a 1600 px wide
-   * screen. When the cards are still exactly there, run the same wrapped layout for this canvas's real width (and
-   * save it), so Fit shows a readable chart.
-   */
-  const firstVisitLayout = useCallback((): { positions: Record<string, Position>; width: number } | null => {
-    const s = stateRef.current;
-    if (s.rows.length < 2) return null;
-    // The width without the side panel when it is docked (a ?m= link opens it), so the layout fits the screen.
-    const panel = document.querySelector<HTMLElement>("aside[aria-label='Details']");
-    const docked = panel && getComputedStyle(panel).position !== "absolute" ? panel.offsetWidth : 0;
-    const width = Math.round(controls.viewportWidth() + docked);
-    if (ranksPerRow(width) === ranksPerRow()) return null;
-    const ids = s.rows.map((r) => r.id);
-    const importer = autoLayout(ids, s.edges, { wrap: true });
-    const untouched = ids.every((id) => {
-      const p = s.positions[id];
-      const q = importer[id];
-      return p && q && Math.abs(p.x - q.x) < 0.5 && Math.abs(p.y - q.y) < 0.5;
-    });
-    return untouched ? { positions: autoLayout(ids, s.edges, { wrap: true, viewportWidth: width }), width } : null;
-  }, [controls]);
-
-  /**
    * Opening view: the deep-linked milestone at 100 %, otherwise the whole chart fitted clear of the toolbar and the
    * minimap. It replaces the canvas's own first fit, so the canvas stays hidden until it has settled.
    */
@@ -506,21 +493,14 @@ function TemplateEditor({ view, initialSelectedId, resume }: TemplateScreenProps
     if (!mounted || opened.current) return;
     opened.current = true;
     if (stateRef.current.rows.length === 0) return;
-    const next = firstVisitLayout();
-    if (next) {
-      runWrite({
-        optimistic: () => apply({ type: "move", positions: next.positions }),
-        run: (opId) => layoutTemplateAction(opId, { wrap: true, viewportWidth: next.width }),
-      });
-    }
     setSettling(true);
     window.setTimeout(() => {
       const focus = initialSelectedId ? rf.getNode(initialSelectedId) : undefined;
       if (focus) rf.setCenter(focus.position.x + NODE_W / 2, focus.position.y + NODE_H / 2, { zoom: 1, duration: 0 });
       else fitAll(0);
       setSettling(false);
-    }, next ? 200 : 120);
-  }, [mounted, apply, firstVisitLayout, fitAll, initialSelectedId, rf]);
+    }, 120);
+  }, [mounted, fitAll, initialSelectedId, rf]);
 
   // ---------------------------------------------------------------------------
   // New milestones

@@ -40,7 +40,7 @@ export const SHORTCUT_SECTIONS: ShortcutSection[] = [
   {
     id: "portfolio",
     title: "Portfolio",
-    path: "/portfolio",
+    path: "/projects/portfolio",
     rows: [
       { keys: [["←"], ["↑"], ["↓"], ["→"]], what: "Move between cells" },
       { keys: [["Home"], ["End"]], what: "First / last cell of the row" },
@@ -128,7 +128,7 @@ export const SHORTCUT_SECTIONS: ShortcutSection[] = [
   {
     id: "library",
     title: "Milestone Library",
-    path: "/library",
+    path: "/settings/library",
     rows: [
       { keys: [["N"]], what: "New milestone or project field" },
       { keys: [["/"]], what: "Search the list" },

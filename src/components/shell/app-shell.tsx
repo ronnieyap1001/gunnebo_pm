@@ -22,10 +22,10 @@ export function useShell(): ShellApi {
 
 /** "G then …" destinations (Portfolio, pRojects, Library, Template, Archive, Settings). */
 const GO_TO: Record<string, string> = {
-  p: "/portfolio",
+  p: "/projects/portfolio",
   r: "/projects",
   g: "/gantt",
-  l: "/library",
+  l: "/settings/library",
   t: "/template",
   a: "/archive",
   s: "/settings",
