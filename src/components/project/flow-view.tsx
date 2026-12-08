@@ -5,6 +5,7 @@ import {
   Archive,
   Clock3,
   CornerDownRight,
+  Copy,
   Crosshair,
   Info,
   Loader2,
@@ -244,6 +245,13 @@ export function FlowView({
         e.preventDefault();
         setEditArrows((v) => !v);
       },
+      d: (e) => {
+        if (readOnly || !selectedId) return;
+        const step = view.byId.get(selectedId);
+        if (!step) return;
+        e.preventDefault();
+        void api.duplicateStep(step.id, step.name).then((id) => id && openStep(id));
+      },
       escape: () => {
         if (editArrows && !selectedId) setEditArrows(false);
       },
@@ -370,6 +378,12 @@ export function FlowView({
                 <>
                   <ContextMenuItem onSelect={() => onAddStep({ afterStepId: menuStep.id })}>
                     <CornerDownRight aria-hidden /> Insert project step after
+                  </ContextMenuItem>
+                  <ContextMenuItem
+                    onSelect={() => void api.duplicateStep(menuStep.id, menuStep.name).then((id) => id && openStep(id))}
+                  >
+                    <Copy aria-hidden /> Duplicate
+                    <ContextMenuShortcut>D</ContextMenuShortcut>
                   </ContextMenuItem>
                   <ContextMenuItem onSelect={() => void api.setNotApplicable(menuStep.id, !menuStep.notApplicable)}>
                     <MinusCircle aria-hidden /> {menuStep.notApplicable ? "Clear not applicable" : "Mark not applicable"}

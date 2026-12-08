@@ -18,6 +18,7 @@ import {
   addLinkAction,
   addNoteAction,
   addProjectStepAction,
+  duplicateProjectStepAction,
   archiveAttachmentAction,
   archiveEdgeAction,
   archiveNoteAction,
@@ -430,6 +431,19 @@ export function createProjectApi({ projectId, store, displayName, onSuggestClose
     return r.ok ? r.data.stepId : null;
   }
 
+  /** "Duplicate": a project-only copy of the step (no value) beside it, with the same arrows. Returns the new id. */
+  async function duplicateStep(stepId: string, name: string): Promise<string | null> {
+    const r = await run<{ stepId: string; page: PageSnapshot }>({
+      call: (opId) => duplicateProjectStepAction(opId, { projectId, stepId }),
+      onOk: (d, opId) => {
+        state().settle(opId, (x) => x);
+        applyPage(d.page);
+        toast.success(`Duplicated "${short(name)}"`, { description: "A project-only copy with the same arrows. The template is not changed." });
+      },
+    });
+    return r.ok ? r.data.stepId : null;
+  }
+
   function updateDefinition(
     stepId: string,
     patch: Partial<Pick<RawStep, "name" | "description" | "fieldType" | "choices" | "config">>,
@@ -639,6 +653,7 @@ export function createProjectApi({ projectId, store, displayName, onSuggestClose
     checkFile,
     archiveAttachment,
     addStep,
+    duplicateStep,
     updateDefinition,
     archiveStep,
     moveNodes,

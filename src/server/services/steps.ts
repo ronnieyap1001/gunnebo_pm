@@ -1,3 +1,4 @@
+import { copyDefinition, copyName } from "./library";
 import { isProjectFinished } from "@/domain/types";
 import "server-only";
 /**
@@ -12,6 +13,7 @@ import {
   addEdge,
   archiveEdge,
   archiveNodeInFlow,
+  duplicateInFlow,
   insertAfterInFlow,
   isActiveEdge,
   restoreBatchInFlow,
@@ -411,6 +413,8 @@ export interface AddProjectStepInput {
   config?: FieldConfig;
   /** Insert after this step (takes over its outgoing arrows). */
   afterStepId?: string;
+  /** "Duplicate": the new step sits beside this one with the same arrows in and out. */
+  duplicateOfId?: string;
   position?: Position;
 }
 
@@ -440,10 +444,13 @@ export async function addProjectStep(ctx: Ctx, input: AddProjectStepInput): Prom
   let step = all.find((s) => s.stepKey === stepKey);
   const after = input.afterStepId ? all.find((s) => s.id === input.afterStepId && !s.archived) : undefined;
   if (input.afterStepId && !after) throw notFound("The milestone to insert after");
+  const source = input.duplicateOfId ? all.find((s) => s.id === input.duplicateOfId && !s.archived) : undefined;
+  if (input.duplicateOfId && !source) throw notFound("The milestone to duplicate");
 
   if (!step) {
     const orders = all.filter((s) => !s.archived).map((s) => s.order);
-    const order = after ? orderAfter(after.order, orders) : (orders.length ? Math.max(...orders) : 0) + 1;
+    const prev = after ?? source;
+    const order = prev ? orderAfter(prev.order, orders) : (orders.length ? Math.max(...orders) : 0) + 1;
     step = await ctx.repo.steps.create({
       projectId: project.id,
       name,
@@ -465,7 +472,11 @@ export async function addProjectStep(ctx: Ctx, input: AddProjectStepInput): Prom
   const fresh = project;
   let flow = fresh.flow;
   if (!flow.nodes[step.id]) {
-    if (after) {
+    if (source) {
+      const at = flow.nodes[source.id] ?? { x: 0, y: 0 };
+      const pos = isPosition(input.position) ? input.position : { x: at.x + NODE_WIDTH + 40, y: at.y };
+      flow = duplicateInFlow(flow, source.id, step.id, pos, ctx.now, newId);
+    } else if (after) {
       const at = flow.nodes[after.id] ?? { x: 0, y: 0 };
       const pos = isPosition(input.position) ? input.position : { x: at.x + NODE_WIDTH + 40, y: at.y + NODE_HEIGHT + 40 };
       flow = insertAfterInFlow(flow, after.id, step.id, pos, ctx.now, newId);
@@ -479,13 +490,27 @@ export async function addProjectStep(ctx: Ctx, input: AddProjectStepInput): Prom
   const mirrors = await writeMirrors(ctx, fresh, cells, flow === fresh.flow ? {} : { flow });
   await appendHistory(ctx, {
     type: EV.stepAdded,
-    summary: summaryOf(fresh, after ? `Added "${name}" after "${after.name}"` : `Added "${name}"`),
+    summary: summaryOf(
+      fresh,
+      source ? `Added "${name}" (duplicate of "${source.name}")` : after ? `Added "${name}" after "${after.name}"` : `Added "${name}"`,
+    ),
     projectId: fresh.id,
     stepId: step.id,
     newDisplay: name,
-    data: { stepName: name, fieldType, afterStepId: after?.id, projectOnly: true },
+    data: { stepName: name, fieldType, afterStepId: after?.id, duplicateOfId: source?.id, projectOnly: true },
   });
   return { step, project: mirrors, changed: true };
+}
+
+/**
+ * "Duplicate" in a project's flow: a project-only copy of the step's definition (empty value) beside it, with the
+ * same arrows. The stepKey comes from the opId, so a retry never adds a second copy.
+ */
+export async function duplicateProjectStep(ctx: Ctx, projectId: string, stepId: string): Promise<StepWriteResult> {
+  const all = await ctx.repo.steps.listByProject(projectId, { includeArchived: true });
+  const src = all.find((s) => s.id === stepId && !s.archived);
+  if (!src) throw notFound("The milestone to duplicate");
+  return addProjectStep(ctx, { projectId, name: copyName(src.name), ...copyDefinition(src), duplicateOfId: src.id });
 }
 
 export interface StepDefinitionPatch {

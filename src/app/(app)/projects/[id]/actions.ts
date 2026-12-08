@@ -27,6 +27,7 @@ import {
   addProjectEdge,
   addProjectFieldChoice,
   addProjectStep,
+  duplicateProjectStep,
   AppError,
   archiveAttachment,
   archiveNote,
@@ -233,6 +234,18 @@ export async function addProjectStepAction(
       input,
     );
     const r = await addProjectStep(ctx, i);
+    return { stepId: r.step.id, page: await page(i.projectId) };
+  });
+}
+
+/** "Duplicate": a project-only copy of a step beside it, with the same arrows and no value. */
+export async function duplicateProjectStepAction(
+  opId: string,
+  input: { projectId: string; stepId: string },
+): Promise<ActionResult<{ stepId: string; page: PageSnapshot }>> {
+  return runAction(opId, async (ctx) => {
+    const i = parse(z.object({ projectId: Id, stepId: Id }), input);
+    const r = await duplicateProjectStep(ctx, i.projectId, i.stepId);
     return { stepId: r.step.id, page: await page(i.projectId) };
   });
 }
