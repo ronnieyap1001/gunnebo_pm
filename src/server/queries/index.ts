@@ -10,5 +10,6 @@ export type { LibraryView, MilestoneRow, ProjectFieldRow, TemplateView } from ".
 export type { DetailDTO, ProjectListRow, StepDTO, ProjectPageData, CellDetails } from "./projects";
 export type { PortfolioFilters, PortfolioColumn, PortfolioCell, PortfolioRow, OpenItem, PortfolioData } from "./portfolio";
 export type { ArchiveData } from "./archive";
+export type { GanttData, GanttProjectDTO } from "./gantt";
 export type { HistoryItemDTO, HistoryPageDTO, HistoryFilters, TemplateSnapshotDTO } from "./history";
 export type { SetupStatusDTO, SettingsData } from "./setup";
