@@ -1,3 +1,4 @@
+import { PROJECT_STATUS_LABEL } from "@/domain/types";
 import "server-only";
 import writeXlsxFile, { type Cell, type Row, type SheetData } from "write-excel-file/node";
 import { formatInstant, isValidYmd } from "@/domain/dates";
@@ -57,7 +58,7 @@ export interface GanttExportInput {
   exportedAt: string;
 }
 
-const PROJECT_STATUS_TEXT: Record<ProjectStatus, string> = { ACTIVE: "Active", ON_HOLD: "On hold", CLOSED: "Closed" };
+const PROJECT_STATUS_TEXT: Record<ProjectStatus, string> = PROJECT_STATUS_LABEL;
 
 /** Colours of the task statuses, as in the app. */
 const STATUS_STATE: Record<TaskStatus, State> = {

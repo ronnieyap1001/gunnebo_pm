@@ -15,7 +15,7 @@ function one(v: string | string[] | undefined): string | null {
   return typeof v === "string" && v.length > 0 && v.length <= 200 ? v : null;
 }
 
-const VIEWS: ProjectViewMode[] = ["flow", "list", "history"];
+const VIEWS: ProjectViewMode[] = ["list", "flow", "history"];
 
 /** One read per request, shared by the title and the page; `readAt` is taken before the read starts. */
 const load = cache(async (id: string) => {
@@ -43,7 +43,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   scheduleReconcile(id);
 
   const viewParam = one(sp.view);
-  const view = VIEWS.includes(viewParam as ProjectViewMode) ? (viewParam as ProjectViewMode) : "flow";
+  const view = VIEWS.includes(viewParam as ProjectViewMode) ? (viewParam as ProjectViewMode) : "list";
   const node = one(sp.node);
   const job = one(sp.job);
   const resumeSync = job && /^[A-Za-z0-9-]{8,64}$/.test(job) && one(sp.kind) === "sync" ? job : null;

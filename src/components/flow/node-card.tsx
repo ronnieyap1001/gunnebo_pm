@@ -120,6 +120,9 @@ function NodeCardImpl({ data, selected }: NodeProps<CardNode>) {
         isConnectable={d.connectable}
         className={cn("!size-2.5 !border-background !bg-muted-foreground", !d.connectable && "!opacity-0")}
       />
+      {/* Anchors for arrows between cards stacked top to bottom (see edgeHandles); not for drawing arrows. */}
+      <Handle id="t" type="target" position={Position.Top} isConnectable={false} className="!pointer-events-none !opacity-0" />
+      <Handle id="b" type="source" position={Position.Bottom} isConnectable={false} className="!pointer-events-none !opacity-0" />
     </>
   );
 

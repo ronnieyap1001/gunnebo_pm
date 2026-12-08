@@ -8,12 +8,13 @@ import { z } from "zod";
 import { PROJECT_STATUSES, type Choice, type ProjectStatus, type State } from "@/domain/types";
 import { fail, type ActionResult } from "@/lib/action-result";
 import { runAction, runQuery } from "@/server/actions/run";
-import { getProjectPageData, getProjectsList } from "@/server/queries";
+import { getCachedProjectFields, getCachedTemplate, getDay, getProjectPageData, getProjectsList, type ProjectListRow } from "@/server/queries";
+import { buildProjectListRow } from "@/server/queries/projects";
 import { TAGS } from "@/server/queries/tags";
 import { getRepo } from "@/server/repo";
 import { isDriverId, listOpenJobs, loadJob } from "@/server/services/jobs";
 import { addProjectFieldChoice } from "@/server/services/projectFields";
-import { continueCreateProject, startCreateProject, type CreateProgress, type CreateProjectJob } from "@/server/services/projects";
+import { continueCreateProject, startCreateProject, updateProject, type CreateProgress, type CreateProjectJob } from "@/server/services/projects";
 
 const Id = z.string().min(1).max(200);
 
@@ -62,6 +63,29 @@ export async function addProjectFieldChoiceAction(
     },
     { tags: [TAGS.projectFields] },
   );
+}
+
+// ---------------------------------------------------------------------------
+// Editing straight from the Projects table
+// ---------------------------------------------------------------------------
+
+const InlinePatchSchema = z.object({
+  projectId: Id,
+  name: z.string().max(2000).optional(),
+  status: z.enum(PROJECT_STATUSES).optional(),
+  details: z.record(Id, z.unknown()).optional(),
+});
+
+/** Name, status or one detail value changed in a Projects table cell. Logged in History like the project's own edits. */
+export async function updateProjectRowAction(opId: string, input: unknown): Promise<ActionResult<{ row: ProjectListRow }>> {
+  const parsed = InlinePatchSchema.safeParse(input);
+  if (!parsed.success) return invalid();
+  const { projectId, ...patch } = parsed.data;
+  return runAction(opId, async (ctx) => {
+    const r = await updateProject(ctx, projectId, patch);
+    const [fields, template, day] = await Promise.all([getCachedProjectFields(), getCachedTemplate(), getDay()]);
+    return { row: buildProjectListRow(r.project, fields, template, day) };
+  });
 }
 
 export interface CreateJobDTO {

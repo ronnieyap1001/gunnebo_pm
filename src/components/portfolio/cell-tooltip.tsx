@@ -1,12 +1,13 @@
 "use client";
 
+import { isProjectFinished } from "@/domain/types";
 import { useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { Loader2, StickyNote } from "lucide-react";
 import { formatInstant, formatRelative } from "@/domain/dates";
 import { stateFromCode } from "@/domain/state";
 import type { CellDetails, PortfolioCell, PortfolioColumn, PortfolioRow } from "@/server/queries";
 import { StateBadge } from "@/components/state/state-badge";
-import { cellDetailsAction } from "@/app/(app)/portfolio/actions";
+import { cellDetailsAction } from "@/app/(app)/projects/portfolio/actions";
 import { callAction } from "@/components/shell/action-call";
 
 export type TipTarget =
@@ -105,9 +106,9 @@ export function GridTooltip({
     const h = box.current.offsetHeight;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    let left = target.kind === "header" ? r.left + r.width / 2 - w / 2 : r.right + GAP;
-    let top = target.kind === "header" ? r.bottom + GAP : r.top - 4;
-    if (left + w > vw - GAP) left = target.kind === "header" ? vw - GAP - w : r.left - GAP - w;
+    let left = r.right + GAP;
+    let top = r.top - 4;
+    if (left + w > vw - GAP) left = r.left - GAP - w;
     if (left < GAP) left = GAP;
     if (top + h > vh - GAP) top = Math.max(GAP, vh - GAP - h);
     setPos({ left, top });
@@ -166,8 +167,8 @@ export function GridTooltip({
               </div>
               {target.kind === "missing" ? (
                 <div className="text-muted-foreground">
-                  {target.row.status === "CLOSED"
-                    ? "Not in this project (added to the template after it closed)."
+                  {isProjectFinished(target.row.status)
+                    ? "Not in this project (added to the template after it finished)."
                     : "Not in this project · sync: open the project and use Sync from template to add it."}
                 </div>
               ) : (

@@ -1,5 +1,6 @@
 "use client";
 
+import { PROJECT_STATUS_LABEL } from "@/domain/types";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -44,7 +45,7 @@ const TAB_LABEL: Record<ArchiveTab, string> = {
   tasks: "Gantt tasks",
 };
 
-const STATUS_LABEL: Record<string, string> = { ACTIVE: "Active", ON_HOLD: "On hold", CLOSED: "Closed" };
+const STATUS_LABEL: Record<string, string> = PROJECT_STATUS_LABEL;
 
 function setUrl(params: Record<string, string | null>) {
   try {
@@ -420,7 +421,7 @@ export function ArchiveScreen({
                               title: `“${f.label}” restored`,
                               // Too many projects to refresh their Notion copies now: say how to do it.
                               description: r?.mirrorsNote ?? "Projects show the field again, with the values they had.",
-                              action: { label: "Open Library", href: "/library?tab=project-fields" },
+                              action: { label: "Open Library", href: "/settings/library?tab=project-fields" },
                             }),
                           })
                         }

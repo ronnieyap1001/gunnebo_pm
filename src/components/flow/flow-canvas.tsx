@@ -132,6 +132,15 @@ export function useIsClient(): boolean {
   );
 }
 
+/**
+ * Which sides an arrow joins: bottom → top when the target sits below the source (cards stacked top to bottom),
+ * otherwise the usual right → left.
+ */
+function edgeHandles(from: Position | undefined, to: Position | undefined): { sourceHandle: string | null; targetHandle: string | null } {
+  if (from && to && to.y - from.y >= NODE_H && Math.abs(to.x - from.x) < NODE_W) return { sourceHandle: "b", targetHandle: "t" };
+  return { sourceHandle: null, targetHandle: null };
+}
+
 function toFlowEdges(edges: CanvasEdge[]): FlowEdge[] {
   return edges.map((e) => ({ id: e.id, from: e.from, to: e.to, createdAt: "" }));
 }
@@ -237,6 +246,7 @@ function FlowCanvasInner({
   const withDeleteButton = Boolean(edgeDeleteButton && editArrows && onDeleteEdges);
   const deleteEdge = useCallback((id: string) => onDeleteEdges?.([id]), [onDeleteEdges]);
 
+  const positions = useMemo(() => new Map(nodes.map((n) => [n.id, n.position])), [nodes]);
   const edges: Edge[] = useMemo(
     () =>
       inputEdges.map((e) => {
@@ -246,6 +256,7 @@ function FlowCanvasInner({
           id: e.id,
           source: e.from,
           target: e.to,
+          ...edgeHandles(positions.get(e.from), positions.get(e.to)),
           type: withDeleteButton ? "deletable" : "smoothstep",
           data: withDeleteButton ? { onDelete: deleteEdge, onHover: hoverEdge, hovered: hoveredEdge === e.id } : undefined,
           selectable: editArrows,
@@ -261,7 +272,7 @@ function FlowCanvasInner({
           },
         };
       }),
-    [inputEdges, editArrows, mode, withDeleteButton, deleteEdge, hoverEdge, hoveredEdge, selectedEdges],
+    [inputEdges, positions, editArrows, mode, withDeleteButton, deleteEdge, hoverEdge, hoveredEdge, selectedEdges],
   );
 
   const isValidConnection: IsValidConnection = useCallback(

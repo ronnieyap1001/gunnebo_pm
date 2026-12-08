@@ -1,5 +1,6 @@
 "use client";
 
+import { isProjectFinished } from "@/domain/types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowRight, Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
@@ -139,7 +140,7 @@ export function SyncDialog({ open, onOpenChange, resumeOpId }: { open: boolean; 
 
   const selectable = preview?.items.filter((i) => i.selectable) ?? [];
   const count = selectable.filter((i) => selected.has(i.id)).length;
-  const closed = raw.project.status === "CLOSED";
+  const closed = isProjectFinished(raw.project.status);
 
   return (
     <>

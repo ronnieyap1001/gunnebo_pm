@@ -59,7 +59,7 @@ const NewMilestone = z.object({
   position: PositionSchema.optional(),
 });
 const Positions = z.record(Id, PositionSchema).refine((p) => Object.keys(p).length <= 2000, "Too many nodes at once.");
-const LayoutSchema = z.object({ wrap: z.boolean(), viewportWidth: z.number().optional() });
+const LayoutSchema = z.object({ wrap: z.boolean(), vertical: z.boolean().optional(), viewportWidth: z.number().optional() });
 
 /** The browser checks 1 MB first; this is the same limit on the server (bytes of the JSON text). */
 const MAX_IMPORT_BYTES = 1024 * 1024;
@@ -195,7 +195,7 @@ export async function layoutTemplateAction(opId: string, opts: unknown): Promise
     opId,
     async (ctx) => {
       const o = parse(LayoutSchema, opts);
-      const flow = await layoutTemplate(ctx, { wrap: o.wrap, viewportWidth: o.viewportWidth });
+      const flow = await layoutTemplate(ctx, { vertical: o.vertical, wrap: o.wrap, viewportWidth: o.viewportWidth });
       return { nodes: flow.nodes };
     },
     LIBRARY,

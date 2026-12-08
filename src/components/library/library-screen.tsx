@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageHeader } from "@/components/shell/page-header";
+import { SettingsTabs } from "@/components/admin/settings-tabs";
 import { FieldsTab } from "./fields-tab";
 import { MilestonesTab } from "./milestones-tab";
 import { Kbd, fromOverlay, useStableRows } from "./table-parts";
@@ -131,7 +132,8 @@ export function LibraryScreen({ view, initial }: { view: LibraryView; initial: U
   return (
     <div className="flex h-svh min-h-0 flex-col overflow-hidden">
       <PageHeader
-        title="Milestone Library"
+        title="Settings"
+        tabs={<SettingsTabs />}
         description="The master list every new project copies, and the detail fields each project has."
         actions={
           <>

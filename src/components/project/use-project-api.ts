@@ -1,5 +1,6 @@
 "use client";
 
+import { PROJECT_STATUS_LABEL, type ProjectStatus } from "@/domain/types";
 /**
  * Every write the project page can make. One opId per user action (newOpId in the browser), all writes of the
  * project in one queue, optimistic changes laid over the server data and dropped again when the write fails.
@@ -576,7 +577,7 @@ export function createProjectApi({ projectId, store, displayName, onSuggestClose
         patchProject({
           ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
           ...(patch.status !== undefined
-            ? { status: patch.status as "ACTIVE", statusLabel: patch.status === "ON_HOLD" ? "On hold" : patch.status === "CLOSED" ? "Closed" : "Active" }
+            ? { status: patch.status as ProjectStatus, statusLabel: PROJECT_STATUS_LABEL[patch.status as ProjectStatus] ?? "Active" }
             : {}),
         }),
       );

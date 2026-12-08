@@ -48,7 +48,7 @@ test("Setup creates the databases and loads the 64 milestones", async ({ page })
   await expect(page.getByRole("link", { name: /Open Portfolio/ }).or(page.getByRole("button", { name: /Open Portfolio/ }))).toBeVisible({
     timeout: 90_000,
   });
-  await page.goto("/library");
+  await page.goto("/settings/library");
   await expect(page.getByText("Customer PO / LOI").first()).toBeVisible();
   await expect(page.getByText("Lessons learned").first()).toBeVisible();
 });
@@ -102,7 +102,7 @@ test("setting values colours the milestone and writes history", async ({ page })
 
 test("the Portfolio shows the project with its states", async ({ page }) => {
   await signIn(page);
-  await page.goto("/portfolio");
+  await page.goto("/projects/portfolio");
   await expect(page.getByText("C0999").first()).toBeVisible();
   await expect(page.getByText("E2E Heathrow test").first()).toBeVisible();
 });
@@ -110,7 +110,7 @@ test("the Portfolio shows the project with its states", async ({ page }) => {
 test("a template change reaches the project only through Sync, and keeps the value", async ({ page }) => {
   await signIn(page);
   // Rename the chosen choice in the Library.
-  await page.goto("/library");
+  await page.goto("/settings/library");
   await page.getByRole("button", { name: "Actions for Customer PO / LOI" }).click();
   await page.getByRole("menuitem", { name: /Edit/ }).click();
   const labels = page.getByRole("textbox", { name: "Choice label" });
@@ -166,6 +166,26 @@ test("Settings imports a progress file: preview first, then saved and shown in P
   await page.goto("/projects");
   await expect(page.getByText("C0777").first()).toBeVisible();
   await expect(page.getByText("E2E imported project").first()).toBeVisible();
+});
+
+test("the Projects table edits status and name in place, and finished projects move out of Active", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/projects");
+  const row = page.locator("tr[data-project-row]", { hasText: "C0777" });
+  await row.getByRole("button", { name: /^Name: / }).click();
+  const name = row.getByRole("textbox", { name: "Name of C0777" });
+  await name.fill("E2E imported project renamed");
+  await name.press("Enter");
+  await expect(row.getByRole("button", { name: /^Name: E2E imported project renamed/ })).toBeVisible({ timeout: 30_000 });
+
+  await row.getByRole("button", { name: /^Status: Active/ }).click();
+  await page.getByRole("option", { name: "Superseded" }).click();
+  await expect(row.getByRole("button", { name: /^Status: Superseded/ })).toBeVisible({ timeout: 30_000 });
+  await page.reload();
+  await expect(page.locator("tr[data-project-row]", { hasText: "C0777" })).toHaveCount(0);
+  await page.getByRole("radio", { name: /Superseded/ }).click();
+  await expect(page.locator("tr[data-project-row]", { hasText: "E2E imported project renamed" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Current milestone" })).toHaveCount(0);
 });
 
 test("Excel export downloads a workbook", async ({ page }) => {

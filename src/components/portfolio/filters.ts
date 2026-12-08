@@ -18,8 +18,14 @@ export interface PortfolioQuery {
 
 export const FILTER_PARAMS = ["status", "customer", "type", "q", "waiting", "dated"] as const;
 
-const STATUS_PARAM: Record<ProjectStatus, string> = { ACTIVE: "active", ON_HOLD: "on-hold", CLOSED: "closed" };
-const STATUS_ORDER: ProjectStatus[] = ["ACTIVE", "ON_HOLD", "CLOSED"];
+const STATUS_PARAM: Record<ProjectStatus, string> = {
+  ACTIVE: "active",
+  ON_HOLD: "on-hold",
+  CLOSED: "closed",
+  SUPERSEDED: "superseded",
+  CANCELLED: "cancelled",
+};
+const STATUS_ORDER: ProjectStatus[] = ["ACTIVE", "ON_HOLD", "CLOSED", "SUPERSEDED", "CANCELLED"];
 
 export const DEFAULT_QUERY: PortfolioQuery = { status: ["ACTIVE"], customer: [], type: [], q: "", waiting: false, dated: false };
 

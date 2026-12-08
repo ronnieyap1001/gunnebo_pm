@@ -1,5 +1,6 @@
 "use client";
 
+import { isProjectFinished } from "@/domain/types";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
@@ -48,6 +49,8 @@ const STATUS_CLASS: Record<ProjectStatus, string> = {
   ACTIVE: stateClass("DONE"),
   ON_HOLD: stateClass("WAITING"),
   CLOSED: stateClass("NOT_STARTED"),
+  SUPERSEDED: stateClass("NOT_APPLICABLE"),
+  CANCELLED: stateClass("NOT_APPLICABLE"),
 };
 
 function StatusPill({ status, label }: { status: ProjectStatus; label: string }) {
@@ -133,7 +136,7 @@ export function ProjectHeader({
   const current = view.currentIds.map((id) => view.byId.get(id)!).filter(Boolean);
   const chips = current.slice(0, MAX_CHIPS);
   const overflow = current.slice(MAX_CHIPS);
-  const showSync = !p.archived && p.status !== "CLOSED" && p.setup === "READY" && (raw.sync.pendingCount > 0 || raw.sync.templateChanged);
+  const showSync = !p.archived && !isProjectFinished(p.status) && p.setup === "READY" && (raw.sync.pendingCount > 0 || raw.sync.templateChanged);
 
   function pickCurrent(id: string) {
     openStep(id);
@@ -183,8 +186,8 @@ export function ProjectHeader({
     <div role="tablist" aria-label="View" className="inline-flex shrink-0 rounded-md border p-0.5">
       {(
         [
-          { m: "flow", label: "Flow", icon: Workflow, key: "V" },
           { m: "list", label: "List", icon: List, key: "V" },
+          { m: "flow", label: "Flow", icon: Workflow, key: "V" },
           { m: "history", label: "History", icon: History, key: "H" },
         ] as const
       ).map((v) => (
@@ -341,7 +344,7 @@ export function ProjectHeader({
           </Button>
         </div>
       ) : null}
-      {suggestClose && !p.archived && p.status !== "CLOSED" ? (
+      {suggestClose && !p.archived && !isProjectFinished(p.status) ? (
         <div className={cn(stateClass("DONE"), "flex items-center gap-2 border-t border-[var(--s-border)] bg-[var(--s-bg)] px-4 py-1.5 text-xs text-[var(--s-fg)]")}>
           <span className="flex-1">&ldquo;Project closed&rdquo; has a date. Set the status to Closed?</span>
           <Button size="xs" variant="outline" onClick={onSetClosed}>

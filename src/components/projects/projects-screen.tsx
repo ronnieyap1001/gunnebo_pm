@@ -11,13 +11,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/shell/page-header";
+import { ProjectsTabs } from "./projects-tabs";
 import { Kbd } from "@/components/shell/kbd";
-import { callAction } from "@/components/shell/action-call";
+import { callAction, toastFailure } from "@/components/shell/action-call";
+import { newOpId } from "@/lib/write-queue";
 import { useNow } from "@/components/shell/use-now";
-import { listCreateJobsAction, type CreateJobDTO } from "@/app/(app)/projects/actions";
+import { addProjectFieldChoiceAction, listCreateJobsAction, updateProjectRowAction, type CreateJobDTO } from "@/app/(app)/projects/actions";
 import { NewProjectDialog, type TakenCode } from "./new-project-dialog";
 import { onRadioKeyDown } from "./radio-keys";
-import { ProjectsTable, type Sort, type SortKey, type SummaryColumn } from "./projects-table";
+import { ProjectsTable, type AddChoice, type SaveRow, type Sort, type SortKey, type SummaryColumn } from "./projects-table";
 import { CREATE_JOB_KIND, useCreateProject } from "./use-create-project";
 
 type StatusFilter = ProjectStatus | "ALL";
@@ -26,6 +28,8 @@ const STATUS_CHIPS: { id: StatusFilter; label: string; param: string }[] = [
   { id: "ACTIVE", label: "Active", param: "active" },
   { id: "ON_HOLD", label: "On hold", param: "on-hold" },
   { id: "CLOSED", label: "Closed", param: "closed" },
+  { id: "SUPERSEDED", label: "Superseded", param: "superseded" },
+  { id: "CANCELLED", label: "Cancelled", param: "cancelled" },
   { id: "ALL", label: "All", param: "all" },
 ];
 
@@ -38,7 +42,7 @@ function overlayOpen(): boolean {
   return Boolean(document.querySelector("[role='dialog'][data-state='open'],[role='menu'][data-state='open']"));
 }
 
-const STATUS_ORDER: Record<ProjectStatus, number> = { ACTIVE: 0, ON_HOLD: 1, CLOSED: 2 };
+const STATUS_ORDER: Record<ProjectStatus, number> = { ACTIVE: 0, ON_HOLD: 1, CLOSED: 2, SUPERSEDED: 3, CANCELLED: 4 };
 
 function compare(a: ProjectListRow, b: ProjectListRow, key: SortKey): number {
   switch (key) {
@@ -80,8 +84,36 @@ export interface ProjectsScreenProps {
   serverNow: string;
 }
 
-export function ProjectsScreen({ rows, takenCodes, columns, formFields, milestoneCount, today, timeZone, serverNow }: ProjectsScreenProps) {
+export function ProjectsScreen({ rows: serverRows, takenCodes, columns, formFields, milestoneCount, today, timeZone, serverNow }: ProjectsScreenProps) {
   const searchParams = useSearchParams();
+  // Rows saved from the table since the server sent the list (cleared when a fresh list arrives).
+  const [edited, setEdited] = useState<Record<string, ProjectListRow>>({});
+  useEffect(() => setEdited({}), [serverRows]);
+  // A row whose status was just changed stays in view (e.g. set to Closed under "Active") until the filter changes.
+  const [pinned, setPinned] = useState<ReadonlySet<string>>(() => new Set());
+  const rows = useMemo(() => serverRows.map((r) => edited[r.id] ?? r), [serverRows, edited]);
+  const fieldsById = useMemo(() => Object.fromEntries(formFields.map((f) => [f.id, f])), [formFields]);
+
+  const saveRow = useCallback<SaveRow>(async (projectId, patch) => {
+    const opId = newOpId();
+    const send = () => callAction(() => updateProjectRowAction(opId, { projectId, ...patch }));
+    const r = await send();
+    if (r.ok) {
+      setEdited((e) => ({ ...e, [projectId]: r.data.row }));
+      setPinned((p) => new Set(p).add(projectId));
+      return true;
+    }
+    toastFailure(r, { title: "Couldn't save the change", retry: () => void send().then((x) => x.ok && setEdited((e) => ({ ...e, [projectId]: x.data.row }))) });
+    return false;
+  }, []);
+
+  const addChoice = useCallback<AddChoice>(async (fieldId, label) => {
+    const opId = newOpId();
+    const r = await callAction(() => addProjectFieldChoiceAction(opId, fieldId, label));
+    if (r.ok) return r.data.choices.find((c) => c.id === r.data.choiceId) ?? { id: r.data.choiceId, label };
+    toastFailure(r, { title: "Couldn't add the choice" });
+    return null;
+  }, []);
   const [q, setQ] = useState(() => searchParams.get("q") ?? "");
   const [status, setStatus] = useState<StatusFilter>(() => parseStatus(searchParams.get("status")));
   const [sort, setSort] = useState<Sort>({ key: "code", dir: "asc" });
@@ -134,7 +166,7 @@ export function ProjectsScreen({ rows, takenCodes, columns, formFields, mileston
   }, [searchParams]);
 
   const counts = useMemo(() => {
-    const c: Record<StatusFilter, number> = { ACTIVE: 0, ON_HOLD: 0, CLOSED: 0, ALL: rows.length };
+    const c: Record<StatusFilter, number> = { ACTIVE: 0, ON_HOLD: 0, CLOSED: 0, SUPERSEDED: 0, CANCELLED: 0, ALL: rows.length };
     for (const r of rows) c[r.status]++;
     return c;
   }, [rows]);
@@ -143,7 +175,7 @@ export function ProjectsScreen({ rows, takenCodes, columns, formFields, mileston
     const needle = q.trim().toLowerCase();
     const list = rows.filter(
       (r) =>
-        (status === "ALL" || r.status === status) &&
+        (status === "ALL" || r.status === status || pinned.has(r.id)) &&
         (!needle ||
           r.code.toLowerCase().includes(needle) ||
           r.name.toLowerCase().includes(needle) ||
@@ -151,10 +183,11 @@ export function ProjectsScreen({ rows, takenCodes, columns, formFields, mileston
     );
     const dir = sort.dir === "asc" ? 1 : -1;
     return [...list].sort((a, b) => dir * compare(a, b, sort.key));
-  }, [rows, q, status, sort]);
+  }, [rows, q, status, sort, pinned]);
 
   function changeStatus(s: StatusFilter) {
     setStatus(s);
+    setPinned(new Set());
     writeUrl(q, s);
   }
   function changeQuery(v: string) {
@@ -193,9 +226,10 @@ export function ProjectsScreen({ rows, takenCodes, columns, formFields, mileston
     <main className="flex h-svh min-h-0 flex-col">
       <PageHeader
         title="Projects"
+        tabs={<ProjectsTabs />}
         description={
           rows.length
-            ? `${counts.ACTIVE} active · ${counts.ON_HOLD} on hold · ${counts.CLOSED} closed`
+            ? [`${counts.ACTIVE} active`, `${counts.ON_HOLD} on hold`, `${counts.CLOSED} closed`, counts.SUPERSEDED ? `${counts.SUPERSEDED} superseded` : "", counts.CANCELLED ? `${counts.CANCELLED} cancelled` : ""].filter(Boolean).join(" · ")
             : "Create a project to copy the Template Flow"
         }
         actions={
@@ -313,7 +347,18 @@ export function ProjectsScreen({ rows, takenCodes, columns, formFields, mileston
 
           <div className="min-h-0 flex-1 overflow-auto">
             {visible.length ? (
-              <ProjectsTable rows={visible} columns={columns} sort={sort} onSort={onSort} now={now} timeZone={timeZone} />
+              <ProjectsTable
+                rows={visible}
+                columns={columns}
+                fields={fieldsById}
+                sort={sort}
+                onSort={onSort}
+                now={now}
+                today={today}
+                timeZone={timeZone}
+                onSave={saveRow}
+                onAddChoice={addChoice}
+              />
             ) : (
               <EmptyState
                 title="No projects match"

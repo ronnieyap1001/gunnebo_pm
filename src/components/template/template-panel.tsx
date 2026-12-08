@@ -120,7 +120,7 @@ export function TemplatePanel({
             <CornerDownRight className="size-3.5" aria-hidden /> Insert after
           </Button>
           <Button asChild variant="ghost" size="sm">
-            <Link href={`/library?m=${encodeURIComponent(row.id)}`}>
+            <Link href={`/settings/library?m=${encodeURIComponent(row.id)}`}>
               <BookOpen className="size-3.5" aria-hidden /> Open in Library
             </Link>
           </Button>

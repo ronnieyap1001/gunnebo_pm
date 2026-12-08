@@ -1,5 +1,6 @@
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/shell/page-header";
+import { ProjectsTabs } from "@/components/projects/projects-tabs";
 
 const COLS = 40;
 
@@ -7,7 +8,8 @@ export default function Loading() {
   return (
     <main className="flex h-svh min-h-0 flex-col" aria-busy="true" aria-label="Loading the portfolio">
       <PageHeader
-        title="Portfolio"
+        title="Projects"
+        tabs={<ProjectsTabs />}
         description={<span className="mt-1 inline-block h-3 w-72 animate-pulse rounded-md bg-muted" />}
         actions={<Skeleton className="h-7 w-40" />}
       />

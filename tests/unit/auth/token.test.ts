@@ -104,24 +104,24 @@ describe("checkPassword", () => {
 
 describe("safeNextPath", () => {
   it.each([
-    [undefined, "/portfolio"],
-    ["", "/portfolio"],
+    [undefined, "/projects/portfolio"],
+    ["", "/projects/portfolio"],
     ["/projects/abc?view=list", "/projects/abc?view=list"],
-    ["//evil.example", "/portfolio"],
-    ["/\\evil.example", "/portfolio"],
-    ["https://evil.example", "/portfolio"],
-    ["/login?next=/x", "/portfolio"],
+    ["//evil.example", "/projects/portfolio"],
+    ["/\\evil.example", "/projects/portfolio"],
+    ["https://evil.example", "/projects/portfolio"],
+    ["/login?next=/x", "/projects/portfolio"],
     // Browsers strip tab/newline/CR from URLs, so these would become "//evil.example".
-    ["/\t/evil.example", "/portfolio"],
-    ["/\n/evil.example", "/portfolio"],
-    ["/\r/evil.example", "/portfolio"],
-    ["/\u0000/evil.example", "/portfolio"],
-    ["/\u007f/evil.example", "/portfolio"],
+    ["/\t/evil.example", "/projects/portfolio"],
+    ["/\n/evil.example", "/projects/portfolio"],
+    ["/\r/evil.example", "/projects/portfolio"],
+    ["/\u0000/evil.example", "/projects/portfolio"],
+    ["/\u007f/evil.example", "/projects/portfolio"],
     // Percent-encoded tab stays a path segment on this site.
     ["/%09/evil", "/%09/evil"],
-    ["/./login", "/portfolio"],
+    ["/./login", "/projects/portfolio"],
     ["/login/../portfolio#top", "/portfolio#top"],
-    ["/" + "a".repeat(2001), "/portfolio"],
+    ["/" + "a".repeat(2001), "/projects/portfolio"],
   ])("%j -> %s", (input, expected) => {
     expect(safeNextPath(input as string | undefined)).toBe(expected);
   });

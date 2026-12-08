@@ -8,7 +8,7 @@ import type { OpenItem } from "@/server/queries";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { StateDot } from "@/components/state/state-badge";
-import { openItemNotesAction, type NoteSnippet } from "@/app/(app)/portfolio/actions";
+import { openItemNotesAction, type NoteSnippet } from "@/app/(app)/projects/portfolio/actions";
 import { callAction } from "@/components/shell/action-call";
 import { Kbd } from "@/components/shell/kbd";
 
@@ -158,7 +158,7 @@ export function OpenItemsPanel({
         ) : (
           <ul className={cn("divide-y divide-border/70", pending && "opacity-60")}>
             {items.map((it) => {
-              const href = `/projects/${encodeURIComponent(it.projectId)}?view=flow&node=${encodeURIComponent(it.stepId)}`;
+              const href = `/projects/${encodeURIComponent(it.projectId)}?node=${encodeURIComponent(it.stepId)}`;
               const note = notes[it.stepId];
               return (
                 <li key={it.stepId}>

@@ -179,8 +179,21 @@ export interface ProjectField extends FieldDef {
   archivedAt?: Iso;
 }
 
-export const PROJECT_STATUSES = ["ACTIVE", "ON_HOLD", "CLOSED"] as const;
+export const PROJECT_STATUSES = ["ACTIVE", "ON_HOLD", "CLOSED", "SUPERSEDED", "CANCELLED"] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+
+export const PROJECT_STATUS_LABEL: Readonly<Record<ProjectStatus, string>> = {
+  ACTIVE: "Active",
+  ON_HOLD: "On hold",
+  CLOSED: "Closed",
+  SUPERSEDED: "Superseded",
+  CANCELLED: "Cancelled",
+};
+
+/** Closed, Superseded and Cancelled projects are finished: no more work, no sync nudges, no overdue items. */
+export function isProjectFinished(status: ProjectStatus): boolean {
+  return status === "CLOSED" || status === "SUPERSEDED" || status === "CANCELLED";
+}
 
 /**
  * Compact per-step summary stored on the project row so the Portfolio can render without reading every step.

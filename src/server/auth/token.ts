@@ -130,7 +130,7 @@ export function checkPassword(input: string, env: Env = process.env): boolean {
 
 /** Only allow same-site relative paths as login redirect targets. */
 export function safeNextPath(next: string | null | undefined): string {
-  const fallback = "/portfolio";
+  const fallback = "/projects/portfolio";
   if (!next || typeof next !== "string" || next.length > 2000) return fallback;
   // Control characters (tab, newline) and backslashes are stripped or rewritten by browsers' URL parsers,
   // which can turn "/\t/evil.example" into "//evil.example". Refuse them outright.

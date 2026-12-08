@@ -114,7 +114,7 @@ The scripts are plain TypeScript with no bash, so Windows also works.
 **Enums**
 - `FieldType`: TEXT, LONG_TEXT, NUMBER, PERCENT, DATE, DATE_RANGE, DROPDOWN, MULTIPLE, CHECKBOX, LINK, FILE
 - `StateTag`: NOT_STARTED, IN_PROGRESS, WAITING, BLOCKED, DONE, NOT_APPLICABLE
-- `ProjectStatus`: ACTIVE, ON_HOLD, CLOSED
+- `ProjectStatus`: ACTIVE, ON_HOLD, CLOSED, SUPERSEDED, CANCELLED (the last three are "finished": no sync nudges, no close suggestion)
 - `NodeFlag`: WAITING, BLOCKED
 - `AttachmentKind`: FILE, LINK
 - `EventSource`: MANUAL, EMAIL, SYSTEM

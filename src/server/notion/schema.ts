@@ -109,6 +109,8 @@ export const PROJECT_STATUS_LABELS: Readonly<Record<ProjectStatus, string>> = {
   ACTIVE: "Active",
   ON_HOLD: "On hold",
   CLOSED: "Closed",
+  SUPERSEDED: "Superseded",
+  CANCELLED: "Cancelled",
 };
 
 export const FLAG_LABELS: Readonly<Record<NodeFlag, string>> = { WAITING: "Waiting", BLOCKED: "Blocked" };
@@ -290,6 +292,8 @@ export const SCHEMA: Readonly<Record<DbKey, DbDef>> = {
           { name: "Active", color: "blue" },
           { name: "On hold", color: "yellow" },
           { name: "Closed", color: "gray" },
+          { name: "Superseded", color: "purple" },
+          { name: "Cancelled", color: "red" },
         ],
       },
       customer: { name: "Customer", type: "select", hint: MIRROR_HINT },

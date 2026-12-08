@@ -1,3 +1,4 @@
+import { isProjectFinished } from "@/domain/types";
 import "server-only";
 /**
  * Step writes: value, N/A, flag, date confirmation, bulk N/A, project-only steps and the project flow.
@@ -104,7 +105,7 @@ function summaryOf(project: Project, text: string): string {
 function suggestClose(step: Step, project: Project, ctx: Ctx): boolean {
   if (step.milestoneKey !== PROJECT_CLOSED_KEY || step.fieldType !== "DATE" || !step.value || step.notApplicable) return false;
   const date = (step.value as DateValue).date;
-  return typeof date === "string" && date <= ctx.day.today && project.status !== "CLOSED";
+  return typeof date === "string" && date <= ctx.day.today && !isProjectFinished(project.status);
 }
 
 /** Adds stateChangedAt = now to the patch when the derived state changes. */
@@ -769,11 +770,11 @@ export async function archiveProjectEdge(ctx: Ctx, projectId: string, edgeId: st
 export async function layoutProject(
   ctx: Ctx,
   projectId: string,
-  opts: { wrap?: boolean; viewportWidth?: number } = {},
+  opts: { vertical?: boolean; wrap?: boolean; viewportWidth?: number } = {},
 ): Promise<Flow> {
   const project = await requireProject(ctx.repo, projectId);
   const ids = cellFlowOrder(project.cells ?? {}, project.flow);
-  const positions = autoLayout(ids, project.flow.edges, { wrap: opts.wrap === true, viewportWidth: viewportWidthOf(opts.viewportWidth) });
+  const positions = autoLayout(ids, project.flow.edges, { vertical: opts.vertical === true, wrap: opts.wrap === true, viewportWidth: viewportWidthOf(opts.viewportWidth) });
   const flow: Flow = { nodes: { ...project.flow.nodes, ...positions }, edges: project.flow.edges };
   await ctx.repo.projects.update(projectId, { flow });
   return flow;

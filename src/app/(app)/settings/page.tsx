@@ -1,4 +1,5 @@
 import { PageHeader } from "@/components/shell/page-header";
+import { SettingsTabs } from "@/components/admin/settings-tabs";
 import { SettingsScreen } from "@/components/admin/settings-screen";
 import { getSettingsData } from "@/server/queries";
 import { readSetupStatus } from "../setup/status";
@@ -15,7 +16,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const kind = typeof sp.kind === "string" ? sp.kind : null;
   return (
     <>
-      <PageHeader title="Settings" description="Your name, time zone, backups, maintenance and the Notion connection." />
+      <PageHeader title="Settings" tabs={<SettingsTabs />} description="Your name, time zone, backups, maintenance and the Notion connection." />
       <SettingsScreen
         settings={settings}
         status={status}

@@ -463,7 +463,7 @@ function ReadyCard({ status, checkButton }: { status: SetupStatusDTO; checkButto
       <div className="flex flex-wrap items-center gap-2">
         {checkButton}
         <Button asChild size="lg" className="h-10 px-5 text-sm">
-          <Link href="/portfolio">
+          <Link href="/projects/portfolio">
             Open Portfolio
             <ArrowRight aria-hidden />
           </Link>

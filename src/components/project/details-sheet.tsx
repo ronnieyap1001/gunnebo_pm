@@ -1,5 +1,6 @@
 "use client";
 
+import { PROJECT_STATUS_LABEL } from "@/domain/types";
 import { useEffect, useState } from "react";
 import { Check, ChevronsUpDown, Loader2, Plus, X } from "lucide-react";
 import { PROJECT_STATUSES, type Choice, type ProjectStatus, type Value } from "@/domain/types";
@@ -16,7 +17,7 @@ import { ValueEditor } from "@/components/fields/value-editor";
 import { useProject } from "./context";
 import { usePendingWrites } from "./use-queue";
 
-const STATUS_LABELS: Record<ProjectStatus, string> = { ACTIVE: "Active", ON_HOLD: "On hold", CLOSED: "Closed" };
+const STATUS_LABELS: Record<ProjectStatus, string> = PROJECT_STATUS_LABEL;
 const CODE_PATTERN = /^[A-Z0-9][A-Z0-9-]{1,19}$/;
 
 /**

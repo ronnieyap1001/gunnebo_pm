@@ -1,4 +1,4 @@
-import { CircleCheck, CirclePause, CirclePlay, type LucideIcon } from "lucide-react";
+import { CircleCheck, CirclePause, CirclePlay, CircleX, Replace, type LucideIcon } from "lucide-react";
 import type { ProjectStatus } from "@/domain/types";
 import { cn } from "@/lib/utils";
 
@@ -6,15 +6,19 @@ export const PROJECT_STATUS_OPTIONS: { id: ProjectStatus; label: string }[] = [
   { id: "ACTIVE", label: "Active" },
   { id: "ON_HOLD", label: "On hold" },
   { id: "CLOSED", label: "Closed" },
+  { id: "SUPERSEDED", label: "Superseded" },
+  { id: "CANCELLED", label: "Cancelled" },
 ];
 
 const META: Record<ProjectStatus, { label: string; icon: LucideIcon; tone: string }> = {
   ACTIVE: { label: "Active", icon: CirclePlay, tone: "state-ip" },
   ON_HOLD: { label: "On hold", icon: CirclePause, tone: "state-w" },
   CLOSED: { label: "Closed", icon: CircleCheck, tone: "state-ns" },
+  SUPERSEDED: { label: "Superseded", icon: Replace, tone: "state-na" },
+  CANCELLED: { label: "Cancelled", icon: CircleX, tone: "state-b" },
 };
 
-/** Project status (Active / On hold / Closed): icon + text, tinted with the state tokens (works in both themes). */
+/** Project status (Active / On hold / Closed / Superseded / Cancelled): icon + text, tinted with the state tokens (works in both themes). */
 export function StatusPill({ status, className }: { status: ProjectStatus; className?: string }) {
   const m = META[status] ?? META.ACTIVE;
   const Icon = m.icon;

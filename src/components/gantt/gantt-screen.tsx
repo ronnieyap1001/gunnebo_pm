@@ -1,5 +1,6 @@
 "use client";
 
+import { PROJECT_STATUS_LABEL } from "@/domain/types";
 /**
  * The multi-project Gantt (Planner / P6 style): every project is a summary band with its tasks nested under it, a
  * task sheet on the left (WBS, Issue type, Item, Progress, Start, Target date, Action by, Percent, Status, Closing
@@ -85,7 +86,7 @@ import { createGanttStore } from "./store";
 import { TaskPanel } from "./task-panel";
 import { GanttTimeline, type DatePatch } from "./timeline";
 
-const PROJECT_STATUS_LABELS: Readonly<Record<ProjectStatus, string>> = { ACTIVE: "Active", ON_HOLD: "On hold", CLOSED: "Closed" };
+const PROJECT_STATUS_LABELS: Readonly<Record<ProjectStatus, string>> = PROJECT_STATUS_LABEL;
 const NOBODY = "~nobody";
 /** Reload from Notion when the tab comes back after this long. */
 const STALE_MS = 60_000;
