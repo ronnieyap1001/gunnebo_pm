@@ -147,7 +147,7 @@ export const SHORTCUT_SECTIONS: ShortcutSection[] = [
     id: "archive",
     title: "Archive",
     path: "/archive",
-    rows: [{ keys: [["1–5"]], what: "Switch tabs" }],
+    rows: [{ keys: [["1–6"]], what: "Switch tabs" }],
   },
 ];
 

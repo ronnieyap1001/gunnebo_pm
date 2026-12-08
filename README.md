@@ -69,18 +69,50 @@ the link of the right page and tick **Production** only. Preview versions always
 | I want to… | Go to |
 |---|---|
 | See all active projects at a glance | **Portfolio** (coloured grid, plus "My open items") |
+| Plan tasks for many projects on one schedule | **Gantt** (see below) |
 | Work on one project | **Projects**, then click the project. Click a box to set its value, add a note, a link or a file |
 | See a project as a table | On the project page, choose **List** |
 | Change the master list of milestones or their choices | **Milestone Library** |
 | Change the standard flow (arrows, branches) | **Template Flow** |
 | Bring template changes into a project | On the project, **⋯ → Sync from template**, or **Template Flow → Sync all projects** |
-| Restore something you deleted | **Archive** |
+| Restore something you deleted | **Archive** (deleted Gantt tasks are under **Gantt tasks**) |
 | Export a project to Excel | On the project, **⋯ → Export to Excel** |
+| Export the Gantt to Excel | **Gantt → Excel** (the projects on screen, with all their tasks) |
 
 Colours: grey = not started, blue = in progress, amber = waiting on others, red = blocked, green = done,
 faded and dashed = not applicable.
 
 Press **?** anywhere to see keyboard shortcuts. **Ctrl+K** (or **⌘K** on a Mac) opens quick search.
+
+## The Gantt
+
+**Gantt** in the sidebar (or **G** then **G**) shows every project on one schedule, like MS Project or P6: each
+project is a band with its tasks under it, numbered by WBS (1, 1.1, 1.1.1…). The sheet on the left has the columns
+WBS, Issue type, Item, Progress, Start, Target date, Action by, Percent, Status, Closing note, Close date, Date
+added, Last modified and Project (**View** shows or hides them; drag a column edge to resize it). The chart on the
+right shows a bar from Start to Target date, filled to the percent done and coloured by status. A task with
+subtasks is a summary: its dates and percent come from its subtasks. A task of type **Milestone** is a diamond.
+
+Adding tasks:
+
+- **+ Add task** at the end of a project, or **+** on the project's band: type the item and press **Enter**. The
+  next new task opens right below, so you can type a list.
+- **+** under any bar (hover the bar): a subtask under that task. It starts with its parent's dates.
+- Drag across the dates in a project's **Add task** row on the chart: a new task with those dates.
+- Select a row and press **Insert** (a task below it), or right-click a row for **Insert task below** or
+  **Add subtask**.
+
+Changing tasks: click a cell and type, or press **Enter** or **F2**. Drag a bar to move it, or its ends to change
+the start or target date. **Alt+Shift+→ / ←** indents or outdents (makes it a subtask or not), **Alt+Shift+↑ / ↓**
+moves it. Setting the percent to 100 closes the task; closing it sets the close date. **Delete** deletes the task
+and its subtasks (Undo for a few seconds; after that, **Archive → Gantt tasks** brings it back). Double-click a
+bar, or click **Details**, for the full task with its history.
+
+Use the filters (projects, project status, status, action by, overdue, search) to focus; the zoom buttons switch
+between days, weeks, months and quarters. Your columns, zoom and filters are remembered in this browser. On a
+project page, **⋯ → Open in Gantt** shows only that project.
+
+Tasks live in the Notion database **Tasks**; every change is recorded in History.
 
 ## Backups
 
@@ -120,6 +152,7 @@ Press **?** anywhere to see keyboard shortcuts. **Ctrl+K** (or **⌘K** on a Mac
 | "Gunnebo PM needs one more setting" | Add the missing variable in Vercel (Settings → Environment Variables), then **Deployments → ⋯ → Redeploy** |
 | Setup says the Notion page isn't connected | In Notion, open **Gunnebo PM**, **••• → Connections**, add **Gunnebo PM app**, then click **Check again** |
 | "Notion is busy" or "Notion may be busy" | Wait a minute and click **Try again**. Long jobs resume by themselves |
+| The app opens on Setup after an update, with **Repair databases** | Click **Repair databases**. Updates that add a database (such as the Gantt's **Tasks**) need this once; your data is kept |
 | "Too many wrong passwords" | Wait 15 minutes, then sign in again |
 | You forgot the password | Change `APP_PASSWORD` in Vercel and redeploy |
 | You lost a laptop or phone that was signed in | **Settings → Sign out everywhere**. To be completely sure, also change `APP_PASSWORD` and redeploy |

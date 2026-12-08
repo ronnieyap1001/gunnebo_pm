@@ -3,8 +3,9 @@ import "server-only";
  * Archive page: archived projects, milestones and project fields; for one chosen project also its archived
  * project-only steps, notes and attachments (reading every project's steps would cost one query per project).
  */
+import { compareSiblings } from "@/domain/gantt";
 import type { ProjectStatus } from "@/domain/types";
-import type { Repo } from "@/server/repo/types";
+import type { Repo, StoredTask } from "@/server/repo/types";
 import { attachmentDTO, noteDTO, projectFieldsOf, templateOf, type AttachmentDTO, type NoteDTO, type ReadDeps } from "./common";
 
 export interface ArchiveData {
@@ -71,4 +72,54 @@ export async function getArchiveData(repo: Repo, opts: { projectId?: string } = 
       .map((p) => ({ id: p.id, code: p.code, name: p.name, archived: p.archived }))
       .sort((a, b) => Number(a.archived) - Number(b.archived) || a.code.localeCompare(b.code, "en", { numeric: true })),
   };
+}
+
+/** One delete in the Gantt: the task deleted and the subtasks that went with it (one archive batch). */
+export interface ArchivedTaskBatch {
+  batchId: string;
+  projectId: string;
+  projectCode: string;
+  projectName: string;
+  /** Tasks of an archived project come back with the project: restore the project first. */
+  projectArchived: boolean;
+  /** The task that was deleted (the top of the batch). */
+  item: string;
+  /** Subtasks deleted with it. */
+  subtasks: number;
+  taskIds: string[];
+  archivedAt: string | null;
+}
+
+/** Deleted Gantt tasks of every project, one row per delete, newest first. */
+export async function getArchivedTasks(repo: Repo): Promise<ArchivedTaskBatch[]> {
+  const [tasks, projects] = await Promise.all([repo.tasks.listArchived(), repo.projects.list({ includeArchived: true })]);
+  const projectById = new Map(projects.map((p) => [p.id, p]));
+  const batches = new Map<string, StoredTask[]>();
+  for (const t of tasks) {
+    if (!t.archived || !t.archiveBatch || !projectById.has(t.projectId)) continue;
+    const key = `${t.projectId}\u0000${t.archiveBatch}`;
+    const list = batches.get(key);
+    if (list) list.push(t);
+    else batches.set(key, [t]);
+  }
+  const out: ArchivedTaskBatch[] = [];
+  for (const list of batches.values()) {
+    const ids = new Set(list.map((t) => t.id));
+    const tops = list.filter((t) => !t.parentId || !ids.has(t.parentId)).sort(compareSiblings);
+    const root = tops[0] ?? list[0];
+    const project = projectById.get(root.projectId)!;
+    const archivedAt = list.reduce<string | null>((max, t) => (t.archivedAt && (!max || t.archivedAt > max) ? t.archivedAt : max), null);
+    out.push({
+      batchId: root.archiveBatch!,
+      projectId: project.id,
+      projectCode: project.code,
+      projectName: project.name,
+      projectArchived: project.archived,
+      item: tops.length > 1 ? `${root.item} and ${tops.length - 1} more` : root.item,
+      subtasks: list.length - tops.length,
+      taskIds: list.map((t) => t.id),
+      archivedAt,
+    });
+  }
+  return out.sort(newestArchived);
 }

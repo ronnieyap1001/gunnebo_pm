@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   Archive,
+  ChartGantt,
   ChevronDown,
   ChevronUp,
   FileSpreadsheet,
@@ -152,6 +154,13 @@ export function ProjectHeader({
         <DropdownMenuItem onSelect={onExport} disabled={exporting}>
           {exporting ? <Loader2 className="animate-spin" aria-hidden /> : <FileSpreadsheet aria-hidden />} Export to Excel
         </DropdownMenuItem>
+        {p.archived ? null : (
+          <DropdownMenuItem asChild>
+            <Link href={`/gantt?project=${encodeURIComponent(projectId)}`}>
+              <ChartGantt aria-hidden /> Open in Gantt
+            </Link>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem onSelect={onSync} disabled={readOnly || p.setup !== "READY"}>
           <RefreshCw aria-hidden /> Sync from template…
           {raw.sync.pendingCount ? <DropdownMenuShortcut>{raw.sync.pendingCount}</DropdownMenuShortcut> : null}

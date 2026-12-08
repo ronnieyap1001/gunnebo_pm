@@ -189,6 +189,8 @@ export interface Repo {
     /** Every task of every project, in one paginated query (the Gantt shows all projects at once). */
     list(opts?: ListOpts): Promise<StoredTask[]>;
     listByProject(projectId: string, opts?: ListOpts): Promise<StoredTask[]>;
+    /** Only the archived (deleted) tasks of every project, for the Archive screen. */
+    listArchived(): Promise<StoredTask[]>;
     /** One task by id (archived included); null when it is gone or in Notion's trash. */
     get(id: string): Promise<StoredTask | null>;
     create(input: TaskInput): Promise<StoredTask>;

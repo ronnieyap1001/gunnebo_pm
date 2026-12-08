@@ -7,7 +7,7 @@ import { E2E_FAKE_FILE, E2E_PASSWORD } from "../../playwright.config";
 /**
  * The main journey, end to end, against a fresh fake Notion:
  * sign in → Setup (databases + 64 milestones) → new project → set values (state colours, history) → List view →
- * Portfolio → change the template → Sync the project (value kept) → Excel export.
+ * Portfolio → change the template → Sync the project (value kept) → Excel export → Gantt tasks.
  */
 test.describe.configure({ mode: "serial" });
 
@@ -179,9 +179,78 @@ test("Excel export downloads a workbook", async ({ page }) => {
   expect(body.subarray(0, 2).toString("latin1")).toBe("PK");
 });
 
+test("the Gantt: add tasks and a subtask, edit, indent, delete and restore, export", async ({ page }) => {
+  await signIn(page);
+  const projectId = projectUrl.split("/").pop()!;
+  const grid = page.locator("[data-gantt-grid]");
+  const row = (item: string) => grid.getByRole("row").filter({ hasText: item }).first();
+  const saved = () => expect(page.getByText("Saving…")).toBeHidden({ timeout: 30_000 });
+
+  // Opened from the project page: only this project.
+  await page.goto(projectUrl);
+  await page.getByRole("button", { name: "More actions" }).first().click();
+  await page.getByRole("menuitem", { name: "Open in Gantt" }).click();
+  await page.waitForURL(/\/gantt/);
+  await expect(page.getByText("Only C0999")).toBeVisible();
+
+  // Rapid entry: Enter adds the task and opens the next one right under it.
+  await page.getByRole("button", { name: "Add a task to C0999" }).first().click();
+  await page.getByLabel("New task").fill("Order long-lead parts");
+  await page.getByLabel("New task").press("Enter");
+  await page.getByLabel("New task").fill("Factory acceptance test");
+  await page.getByLabel("New task").press("Enter");
+  await page.getByLabel("New task").press("Escape");
+  await expect(row("Order long-lead parts")).toContainText("1");
+  await expect(row("Factory acceptance test").getByRole("gridcell").first()).toHaveText("2");
+
+  // A subtask from the right-click menu.
+  await row("Order long-lead parts").getByRole("gridcell").nth(2).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Add subtask" }).click();
+  await page.getByLabel("New task").fill("Confirm supplier quote");
+  await page.getByLabel("New task").press("Enter");
+  await page.getByLabel("New task").press("Escape");
+  await expect(row("Confirm supplier quote").getByRole("gridcell").first()).toHaveText("1.1");
+
+  // Typing 100 in Percent closes the task.
+  await row("Confirm supplier quote").getByRole("gridcell").nth(6).click();
+  await page.keyboard.type("100");
+  await page.keyboard.press("Enter");
+  await expect(row("Confirm supplier quote")).toContainText("Closed");
+
+  // Alt+Shift+→ indents: the test becomes 1.2 under the parts order.
+  await row("Factory acceptance test").getByRole("gridcell").nth(2).click();
+  await page.keyboard.press("Alt+Shift+ArrowRight");
+  await expect(row("Factory acceptance test").getByRole("gridcell").first()).toHaveText("1.2");
+  await saved();
+
+  // Delete, then restore it from the Archive.
+  await row("Factory acceptance test").getByRole("gridcell").nth(2).click();
+  await page.keyboard.press("Delete");
+  await expect(row("Factory acceptance test")).toBeHidden();
+  await saved();
+  await page.goto("/archive?tab=tasks");
+  await page.getByRole("button", { name: "Restore “Factory acceptance test”" }).click();
+  await expect(page.getByText("“Factory acceptance test” restored")).toBeVisible();
+
+  // Everything is saved in Notion: a fresh load shows the outline.
+  await page.goto(`/gantt?project=${projectId}`);
+  await expect(row("Order long-lead parts").getByRole("gridcell").first()).toHaveText("1");
+  await expect(row("Confirm supplier quote").getByRole("gridcell").first()).toHaveText("1.1");
+  await expect(row("Factory acceptance test").getByRole("gridcell").first()).toHaveText("1.2");
+
+  // Excel.
+  const res = await page.request.get(`/api/export/gantt?projects=${projectId}`);
+  expect(res.status()).toBe(200);
+  expect(res.headers()["content-type"]).toContain("spreadsheetml");
+  expect(res.headers()["content-disposition"]).toContain("C0999");
+  expect((await res.body()).subarray(0, 2).toString("latin1")).toBe("PK");
+});
+
 test("signed-out requests to data routes are refused", async ({ request }) => {
   const res = await request.get("/api/export/project/anything", { maxRedirects: 0 });
   expect(res.status()).toBe(401);
+  const gantt = await request.get("/api/export/gantt", { maxRedirects: 0 });
+  expect(gantt.status()).toBe(401);
   const files = await request.post("/api/files", { maxRedirects: 0, multipart: { projectId: "x" } });
   expect(files.status()).toBe(401);
 });

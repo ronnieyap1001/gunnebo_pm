@@ -314,6 +314,9 @@ export function createMemoryRepo(opts: MemoryRepoOptions = {}): MemoryRepo {
       async listByProject(projectId, o) {
         return json(filterArchived(sortedTasks([...store.tasks.values()].filter((t) => t.projectId === projectId)), o));
       },
+      async listArchived() {
+        return json(sortedTasks([...store.tasks.values()].filter((t) => t.archived)));
+      },
       async get(id) {
         return json(store.tasks.get(id) ?? null);
       },

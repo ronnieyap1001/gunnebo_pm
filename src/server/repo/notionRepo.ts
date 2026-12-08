@@ -1413,6 +1413,15 @@ export function createNotionRepo(notion: NotionLike, registry: RegistryHandle | 
           });
           return pages.map((p) => toTask(new Row(p, e)));
         }),
+      listArchived: () =>
+        call(async (reg) => {
+          const e = entry(reg, "tasks");
+          const pages = await queryAll(e, {
+            filter: { property: e.props.archived, checkbox: { equals: true } },
+            sorts: [{ timestamp: "last_edited_time", direction: "descending" }],
+          });
+          return pages.map((p) => toTask(new Row(p, e)));
+        }),
       get: (id) =>
         call(async (reg) => {
           const e = entry(reg, "tasks");

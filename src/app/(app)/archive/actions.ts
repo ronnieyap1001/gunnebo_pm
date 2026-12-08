@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { fail, type ActionResult } from "@/lib/action-result";
 import { runAction, runQuery } from "@/server/actions/run";
-import { getArchiveData, getTemplateSnapshots, TAGS } from "@/server/queries";
+import { getArchiveData, getArchivedTasks, getTemplateSnapshots, TAGS, type ArchivedTaskBatch } from "@/server/queries";
 import {
   restoreAttachment,
   restoreMilestone,
@@ -88,4 +88,9 @@ export async function loadSnapshotsAction(cursor: string | null): Promise<Action
     const page = await getTemplateSnapshots(cur.data);
     return { items: page.items.map(toSnapshotRow), nextCursor: page.nextCursor };
   });
+}
+
+/** Deleted Gantt tasks of every project, one row per delete (restore them with the Gantt's restoreTasksAction). */
+export async function loadArchivedTasksAction(): Promise<ActionResult<ArchivedTaskBatch[]>> {
+  return runQuery(() => getArchivedTasks());
 }

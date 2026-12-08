@@ -17,8 +17,10 @@ import { useHotkeys } from "@/lib/hotkeys";
 import { cn } from "@/lib/utils";
 import type { ActionResult } from "@/lib/action-result";
 import { enqueue, newOpId } from "@/lib/write-queue";
-import type { ArchiveData } from "@/server/queries";
+import type { ArchiveData, ArchivedTaskBatch } from "@/server/queries";
+import { restoreTasksAction } from "@/app/(app)/gantt/actions";
 import {
+  loadArchivedTasksAction,
   loadProjectItemsAction,
   loadSnapshotsAction,
   restoreAttachmentAction,
@@ -39,6 +41,7 @@ const TAB_LABEL: Record<ArchiveTab, string> = {
   "project-fields": "Project fields",
   "project-items": "Project items",
   snapshots: "Template snapshots",
+  tasks: "Gantt tasks",
 };
 
 const STATUS_LABEL: Record<string, string> = { ACTIVE: "Active", ON_HOLD: "On hold", CLOSED: "Closed" };
@@ -97,6 +100,9 @@ export function ArchiveScreen({
   const [loadingItems, setLoadingItems] = useState(false);
   const [snapshots, setSnapshots] = useState(initialSnapshots);
   const [loadingMore, setLoadingMore] = useState(false);
+  /** Deleted Gantt tasks: read the first time their tab opens. */
+  const [deletedTasks, setDeletedTasks] = useState<ArchivedTaskBatch[] | null>(null);
+  const [tasksFailed, setTasksFailed] = useState(false);
   const loadSeq = useRef(0);
   /** opId of a restore that failed, per row: restoring that row again re-sends the same opId. */
   const failedOps = useRef(new Map<string, string>());
@@ -118,12 +124,13 @@ export function ArchiveScreen({
     "3": () => changeTab("project-fields"),
     "4": () => changeTab("project-items"),
     "5": () => changeTab("snapshots"),
+    "6": () => changeTab("tasks"),
   });
 
-  /** Keys 1–5 also work while the (closed) project picker has focus; the shared hook skips comboboxes. */
+  /** Keys 1–6 also work while the (closed) project picker has focus; the shared hook skips comboboxes. */
   function tabKeyOnPicker(e: React.KeyboardEvent) {
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-    const i = ["1", "2", "3", "4", "5"].indexOf(e.key);
+    const i = ["1", "2", "3", "4", "5", "6"].indexOf(e.key);
     if (i < 0) return;
     e.preventDefault();
     changeTab(ARCHIVE_TABS[i]);
@@ -197,6 +204,8 @@ export function ArchiveScreen({
   const notes = (items?.notes ?? []).filter((n) => !hidden.has(n.id) && matches(q, n.body, n.author));
   const files = (items?.attachments ?? []).filter((a) => !hidden.has(a.id) && matches(q, a.name, a.url));
   const snapRows = snapshots.items.filter((s) => matches(q, s.summary, s.reason));
+  const batchKey = (b: ArchivedTaskBatch) => `tasks:${b.projectId}:${b.batchId}`;
+  const taskRows = (deletedTasks ?? []).filter((b) => !hidden.has(batchKey(b)) && matches(q, b.item, b.projectCode, b.projectName));
 
   const counts: Record<ArchiveTab, number | null> = {
     projects: data.projects.filter((p) => !hidden.has(p.id)).length,
@@ -204,7 +213,25 @@ export function ArchiveScreen({
     "project-fields": data.projectFields.filter((f) => !hidden.has(f.id)).length,
     "project-items": items ? [...items.steps, ...items.notes, ...items.attachments].filter((x) => !hidden.has(x.id)).length : null,
     snapshots: snapshots.nextCursor ? null : snapshots.items.length,
+    tasks: deletedTasks ? deletedTasks.filter((b) => !hidden.has(batchKey(b))).length : null,
   };
+
+  useEffect(() => {
+    if (tab !== "tasks" || deletedTasks !== null || tasksFailed) return;
+    let live = true;
+    void callAction(() => loadArchivedTasksAction()).then((r) => {
+      if (!live) return;
+      if (!r.ok) {
+        setTasksFailed(true);
+        toastError(r, "Could not load the deleted tasks");
+        return;
+      }
+      setDeletedTasks(r.data);
+    });
+    return () => {
+      live = false;
+    };
+  }, [tab, deletedTasks, tasksFailed]);
 
   async function chooseProject(id: string) {
     setProjectId(id);
@@ -609,6 +636,72 @@ export function ArchiveScreen({
               </div>
             ) : (
               <EmptyState title="Project not found">It may have been removed in Notion. Choose another project.</EmptyState>
+            )}
+          </TabsContent>
+
+          <TabsContent value="tasks" className="m-0">
+            {deletedTasks === null ? (
+              tasksFailed ? (
+                <EmptyState
+                  title="Couldn't load the deleted tasks"
+                  action={
+                    <Button variant="outline" size="sm" onClick={() => setTasksFailed(false)}>
+                      <RotateCcw aria-hidden /> Try again
+                    </Button>
+                  }
+                >
+                  Notion may be busy, or the connection dropped.
+                </EmptyState>
+              ) : (
+                <ItemsSkeleton />
+              )
+            ) : taskRows.length ? (
+              <DenseTable head={["Task", "Project", "Deleted with it", "Deleted", ""]} widths={["", "w-72", "w-36", "w-44", "w-36"]}>
+                {taskRows.map((b) => (
+                  <Row key={batchKey(b)}>
+                    <Cell className="font-medium" title={b.item}>
+                      {b.item}
+                    </Cell>
+                    <Cell className="text-muted-foreground" title={`${b.projectCode} ${b.projectName}`}>
+                      <Badge variant="outline" className="mr-1.5 font-mono text-[11px]">
+                        {b.projectCode}
+                      </Badge>
+                      {b.projectName}
+                    </Cell>
+                    <Cell className="text-muted-foreground">{b.subtasks ? `${b.subtasks} ${b.subtasks === 1 ? "subtask" : "subtasks"}` : "—"}</Cell>
+                    <DateCell iso={b.archivedAt} timeZone={timeZone} />
+                    <Cell className="text-right">
+                      {b.projectArchived ? (
+                        <span className="text-xs text-muted-foreground" title={`Restore project ${b.projectCode} first (Projects tab)`}>
+                          Project archived
+                        </span>
+                      ) : (
+                        <RestoreButton
+                          busy={busyIds.has(batchKey(b))}
+                          label={b.subtasks ? `Restore “${b.item}” and its ${b.subtasks} ${b.subtasks === 1 ? "subtask" : "subtasks"}` : `Restore “${b.item}”`}
+                          onClick={() =>
+                            restore({
+                              ids: [batchKey(b)],
+                              queueKey: b.projectId,
+                              call: (opId) => restoreTasksAction(opId, { projectId: b.projectId, batchId: b.batchId, taskIds: b.taskIds }),
+                              success: () => ({
+                                title: b.subtasks ? `“${b.item}” and ${b.subtasks} ${b.subtasks === 1 ? "subtask" : "subtasks"} restored` : `“${b.item}” restored`,
+                                description: `It is back on the Gantt in ${b.projectCode}, where it was.`,
+                                action: { label: "Open Gantt", href: `/gantt?project=${b.projectId}` },
+                              }),
+                            })
+                          }
+                        />
+                      )}
+                    </Cell>
+                  </Row>
+                ))}
+              </DenseTable>
+            ) : (
+              <Empty filtered={Boolean(q) && deletedTasks.length > 0} title="No deleted Gantt tasks">
+                Tasks you delete on the Gantt (Delete key, or right-click → Delete) come here. Restore puts a task back under its parent, with
+                the subtasks deleted with it.
+              </Empty>
             )}
           </TabsContent>
 

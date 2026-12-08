@@ -198,6 +198,11 @@ export async function getArchiveData(opts: { projectId?: string } = {}): Promise
   return archiveQ.getArchiveData(getRepo(), opts, await deps());
 }
 
+/** Deleted Gantt tasks, one row per delete (read when the Archive's Gantt tasks tab opens). */
+export function getArchivedTasks(): Promise<archiveQ.ArchivedTaskBatch[]> {
+  return archiveQ.getArchivedTasks(getRepo());
+}
+
 export function getStepHistory(stepId: string, cursor: string | null = null, limit?: number): Promise<historyQ.HistoryPageDTO> {
   return historyQ.getStepHistory(getRepo(), stepId, cursor, limit);
 }
