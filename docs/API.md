@@ -35,6 +35,10 @@ Every service takes `ctx` first and throws `AppError(code, message, details?)`.
 - `addProjectFieldChoice(ctx, fieldId, label) → {field, choiceId}`
 - `archiveProjectField(ctx, id) → {mirrorsUpdated?, mirrorsNote?}` (FORBIDDEN for system fields), `restoreProjectField(ctx, id) → {mirrorsUpdated?, mirrorsNote?}` (VALIDATION when an active field already has its name). Both refresh the Notion Summary mirrors when the field shows in the summary, with the same 30-project limit as `updateProjectField`.
 
+**Gantt tasks.** Results are `{upserts: Task[], removedIds: string[], batchId?, wbsFixes}`.
+- `createTask(ctx, {projectId, parentId?, afterId?, fields})`, `updateTask(ctx, {taskId, patch})`, `moveTask(ctx, {taskId, parentId, afterId})`
+- `archiveTask(ctx, {taskId})` (with its subtasks, one batch), `restoreTaskBatch(ctx, {projectId, batchId, taskIds?})`, `refreshTaskWbs(ctx, projectId)`
+
 **Projects**
 - `startCreateProject(ctx, {code, name, status?, details?}) → {projectId, total}`
 - `continueCreateProject(ctx, opId, {driver?}?) → {done, message, fraction, total, doneCount, projectId, created}`

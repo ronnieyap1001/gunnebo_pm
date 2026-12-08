@@ -120,6 +120,22 @@ Template = milestones (Repo) + Settings `template.flow` (Flow keyed by milestone
   Settings `backup.lastAt` is recorded.
 - `verifyHistoryPage(ctx, cursor)` → recomputes row hashes, returns mismatches. `repairMirrors` = reconcile each project.
 
+## Gantt tasks (`tasks.ts`)
+
+Tasks live in the Notion database **Tasks** (one row per task: project relation, parent task, order among siblings,
+the Gantt fields, a WBS copy for reading in Notion). The outline and WBS numbers are computed (`src/domain/gantt.ts`);
+the WBS copy is rewritten after outline changes (`scheduleWbsFixes`, after the response).
+
+- `createTask(ctx, {projectId, parentId?, afterId?, fields})`: Item required; defaults start today, Open, 0 %;
+  renumbers the siblings when needed. History `task.created`.
+- `updateTask(ctx, {taskId, patch})`: field rules (`applyTaskRules`: 100 % closes, closing sets 100 % and the close
+  date, reopening clears it, a target before the start moves the start). History `task.updated` (old → new per field).
+- `moveTask(ctx, {taskId, parentId, afterId})`: indent / outdent / move; refuses loops and more than 8 levels
+  (`CYCLE` / `VALIDATION`). History `task.moved`.
+- `archiveTask(ctx, {taskId})` archives the task and its subtasks as one batch (History `task.archived`);
+  `restoreTaskBatch(ctx, {projectId, batchId, taskIds?})` brings the batch back (History `task.restored`).
+- Each returns `{upserts, removedIds, batchId?, wbsFixes}`; a retry with the same opId returns the same result.
+
 ## Queries (`src/server/queries/*.ts`, Next-specific)
 
 Read models for screens. They return plain serialisable DTOs with derived state (computed with `ctx.day`).
@@ -129,5 +145,7 @@ Library, template and project fields are cached with `unstable_cache(..., { tags
 - `getLibraryView()`, `getTemplateView()`, `getProjectsList()`, `getProjectPageData(id)` (project, steps with state/
   display/isCurrent, flow, notes per step (latest + count), attachment counts, progress, counts per state, current ids,
   pending sync count, detail fields), `getPortfolioData(filters)` (columns = active template milestones in flow order;
-  rows = projects; cells → state/short value/stepId; "Other" column; open items), `getArchiveData()`,
+  rows = projects; cells → state/short value/stepId; "Other" column; open items), `getGanttData()` (projects,
+  live tasks, issue-type and people suggestions), `getTaskHistory(taskId, cursor)`, `getArchiveData()`,
+  `getArchivedTasks()` (deleted Gantt tasks, one row per batch),
   `getStepHistory(stepId, cursor)`, `getProjectHistory(projectId, filters, cursor)`, `getSetupStatus()`.

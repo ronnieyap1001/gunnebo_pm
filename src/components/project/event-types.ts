@@ -5,7 +5,7 @@
 export interface EventTypeInfo {
   label: string;
   /** Filter group in the History view. */
-  group: "values" | "notes" | "files" | "steps" | "arrows" | "project";
+  group: "values" | "notes" | "files" | "steps" | "arrows" | "project" | "tasks";
 }
 
 export const EVENT_TYPES: Record<string, EventTypeInfo> = {
@@ -33,6 +33,11 @@ export const EVENT_TYPES: Record<string, EventTypeInfo> = {
   "project.archived": { label: "Project archived", group: "project" },
   "project.restored": { label: "Project restored", group: "project" },
   "project.synced": { label: "Synced from template", group: "project" },
+  "task.created": { label: "Task added", group: "tasks" },
+  "task.updated": { label: "Task edited", group: "tasks" },
+  "task.moved": { label: "Task moved", group: "tasks" },
+  "task.archived": { label: "Task deleted", group: "tasks" },
+  "task.restored": { label: "Task restored", group: "tasks" },
 };
 
 export function eventLabel(type: string): string {
@@ -59,6 +64,10 @@ export const HISTORY_TYPE_FILTERS: { value: string; label: string }[] = [
   { value: "project.code_changed", label: "Code changed" },
   { value: "project.synced", label: "Syncs" },
   { value: "project.created", label: "Project created" },
+  { value: "task.created", label: "Tasks added" },
+  { value: "task.updated", label: "Tasks edited" },
+  { value: "task.moved", label: "Tasks moved" },
+  { value: "task.archived", label: "Tasks deleted" },
 ];
 
 export const SOURCE_LABELS: Record<"MANUAL" | "EMAIL" | "SYSTEM", string> = {

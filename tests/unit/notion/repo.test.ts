@@ -6,7 +6,7 @@ import { fakeFileBytes } from "@/server/notion/fake";
 import { discoverRegistry } from "@/server/notion/registry";
 import { jsonToRichText } from "@/server/notion/richtext";
 import { MAX_FILE_BYTES, PAYLOAD_SPLIT_BYTES, historyHash } from "@/server/repo/notionRepo";
-import type { HistoryAppendInput, ProjectInput, StepInput } from "@/server/repo/types";
+import type { HistoryAppendInput, ProjectInput, StepInput, TaskInput } from "@/server/repo/types";
 import { FAKE_OPTS, setupFake } from "./helpers";
 
 const choices: Choice[] = [
@@ -437,6 +437,143 @@ describe("history", () => {
     const [edited] = (await repo.history.listAll({ limit: 1 })).items;
     expect(edited.summary).toBe("edited");
     expect(historyHash(edited)).not.toBe(edited.hash);
+  });
+});
+
+function taskInput(projectId: string, over: Partial<TaskInput> = {}): TaskInput {
+  return {
+    projectId,
+    parentId: null,
+    order: 1,
+    item: "Submit shop drawings",
+    issueType: "Action",
+    progress: "",
+    start: "2026-12-07",
+    target: "2026-12-18",
+    actionBy: "PE team",
+    percent: 0,
+    status: "OPEN",
+    closingNote: "",
+    closeDate: null,
+    dateAdded: "2026-12-07",
+    lastModified: "2026-12-07T03:00:00.000Z",
+    archived: false,
+    createOp: "op-create",
+    lastOp: "op-create",
+    ...over,
+  };
+}
+
+describe("tasks", () => {
+  it("round-trips every field and writes Notion-friendly columns (percent, dates, status, issue type choice)", async () => {
+    const { repo, notion } = await setupFake();
+    const p = await repo.projects.create(projectInput());
+    const parent = await repo.tasks.create(taskInput(p.id));
+    expect(parent).toMatchObject({ ...taskInput(p.id), id: parent.id });
+    expect(await repo.tasks.get(parent.id)).toEqual(parent);
+
+    const child = await repo.tasks.create(
+      taskInput(p.id, {
+        parentId: parent.id,
+        item: "Customer review",
+        issueType: "Long lead, customer", // commas are refused by the service; the repo still never sends one to Notion
+        progress: "Sent rev B\nWaiting for comments",
+        percent: 37,
+        status: "IN_PROGRESS",
+        start: null,
+        target: "2026-12-24",
+        wbs: "1.1",
+      }),
+    );
+    expect(child).toMatchObject({ parentId: parent.id, percent: 37, status: "IN_PROGRESS", start: null, target: "2026-12-24", wbs: "1.1" });
+    expect(child.issueType).toBe("Long lead · customer");
+    expect(child.progress).toBe("Sent rev B\nWaiting for comments");
+
+    const page = await notion.pages.retrieve({ page_id: child.id });
+    if (!isFullPage(page)) throw new Error("no page");
+    const { Percent: pct, Status: status, "Target date": target, Start: start, WBS: wbs, Parent: par } = page.properties;
+    expect(pct.type === "number" && pct.number).toBe(0.37);
+    expect(status.type === "select" && status.select?.name).toBe("In progress");
+    expect(target.type === "date" && target.date?.start).toBe("2026-12-24");
+    expect(start.type === "date" && start.date).toBeNull();
+    expect(wbs.type === "rich_text" && wbs.rich_text[0]?.plain_text).toBe("1.1");
+    expect(par.type === "rich_text" && par.rich_text[0]?.plain_text).toBe(parent.id);
+
+    const closed = await repo.tasks.update(child.id, {
+      status: "CLOSED",
+      percent: 100,
+      closeDate: "2026-12-08",
+      closingNote: "Approved",
+      lastModified: "2026-12-08T04:00:00.000Z",
+      lastOp: "op-close",
+      issueType: "",
+      parentId: null,
+    });
+    expect(closed).toMatchObject({ status: "CLOSED", percent: 100, closeDate: "2026-12-08", closingNote: "Approved", issueType: "", parentId: null });
+    expect(closed.lastModified).toBe("2026-12-08T04:00:00.000Z");
+  });
+
+  it("reads values retyped in Notion safely: a date with a time, a percent over 100, an unknown status", async () => {
+    const { repo, notion, handle } = await setupFake();
+    const p = await repo.projects.create(projectInput());
+    const t = await repo.tasks.create(taskInput(p.id));
+    const reg = await handle.require();
+    const props = reg.dbs.tasks!.props;
+    await notion.pages.update({
+      page_id: t.id,
+      properties: {
+        [props.target]: { date: { start: "2026-12-20T09:30:00.000+08:00" } },
+        [props.percent]: { number: 1.5 },
+        [props.status]: { select: { name: "Someday" } },
+        [props.parent]: { rich_text: [{ type: "text", text: { content: "  " } }] },
+      },
+    });
+    expect(await repo.tasks.get(t.id)).toMatchObject({ target: "2026-12-20", percent: 100, status: "OPEN", parentId: null });
+  });
+
+  it("lists all tasks or one project's, in order, without archived ones unless asked", async () => {
+    const { repo } = await setupFake();
+    const a = await repo.projects.create(projectInput({ code: "C0001" }));
+    const b = await repo.projects.create(projectInput({ code: "C0002" }));
+    await repo.tasks.create(taskInput(a.id, { item: "A2", order: 2 }));
+    await repo.tasks.create(taskInput(a.id, { item: "A1", order: 1 }));
+    await repo.tasks.create(taskInput(b.id, { item: "B1", order: 1.5 }));
+    await repo.tasks.create(taskInput(a.id, { item: "Gone", order: 0, archived: true, archiveBatch: "op-x" }));
+    expect((await repo.tasks.list()).map((t) => t.item)).toEqual(["A1", "B1", "A2"]);
+    expect((await repo.tasks.list({ includeArchived: true })).map((t) => t.item)).toEqual(["Gone", "A1", "B1", "A2"]);
+    expect((await repo.tasks.listByProject(a.id)).map((t) => t.item)).toEqual(["A1", "A2"]);
+    expect(await repo.tasks.listByProject("not-an-id")).toEqual([]);
+  });
+
+  it("links History rows to their task (data.taskId and data.taskIds) and lists them per task", async () => {
+    const { repo } = await setupFake();
+    const p = await repo.projects.create(projectInput());
+    const [t1, t2] = await Promise.all([repo.tasks.create(taskInput(p.id)), repo.tasks.create(taskInput(p.id, { item: "Other" }))]);
+    const base = { source: "MANUAL" as const, actor: "Me", projectId: p.id, occurredAt: "2026-12-08T00:00:00.000Z" };
+    const one = await repo.history.append({ ...base, opId: "op-1", type: "task.updated", summary: "C0822 · 1 edited", data: { taskId: t1.id } });
+    await repo.history.append({ ...base, opId: "op-2", type: "task.archived", summary: "C0822 · deleted", data: { taskId: t2.id, taskIds: [t2.id, t1.id] } });
+    expect(historyHash(one)).toBe(one.hash);
+    expect((await repo.history.listByTask(t1.id)).items.map((e) => e.opId)).toEqual(["op-2", "op-1"]);
+    expect((await repo.history.listByTask(t2.id)).items.map((e) => e.opId)).toEqual(["op-2"]);
+  });
+
+  it("still logs a change when its task was deleted in Notion (the Task link is left empty)", async () => {
+    const { repo, notion } = await setupFake();
+    const p = await repo.projects.create(projectInput());
+    const t = await repo.tasks.create(taskInput(p.id));
+    await notion.pages.update({ page_id: t.id, in_trash: true });
+    const row = await repo.history.append({
+      opId: "op-gone",
+      type: "task.updated",
+      source: "MANUAL",
+      actor: "Me",
+      summary: "C0822 · edited",
+      projectId: p.id,
+      data: { taskId: t.id },
+      occurredAt: "2026-12-08T00:00:00.000Z",
+    });
+    expect(row.data).toEqual({ taskId: t.id });
+    expect(await repo.history.hasOp("op-gone")).toBe(true);
   });
 });
 

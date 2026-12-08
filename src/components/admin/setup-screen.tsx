@@ -340,7 +340,7 @@ export function SetupScreen({
             </p>
           ) : (
             <p>
-              The app keeps projects, milestones and their history in {status.databases.length || 8} Notion databases inside the{" "}
+              The app keeps projects, milestones, Gantt tasks and their history in {status.databases.length || 9} Notion databases inside the{" "}
               <strong>{status.parentPage?.title ?? parentTitle}</strong> page. Creating them takes under a minute. Databases that
               already exist are kept and only repaired.
             </p>

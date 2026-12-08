@@ -9,6 +9,7 @@ export * from "./projectFields";
 export * from "./projects";
 export * from "./steps";
 export * from "./notes";
+export * from "./tasks";
 export {
   addFile,
   addLink,

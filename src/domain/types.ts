@@ -327,6 +327,52 @@ export interface HistoryEvent {
 }
 
 // ---------------------------------------------------------------------------
+// Gantt tasks (action items scheduled on the Gantt chart)
+// ---------------------------------------------------------------------------
+
+export const TASK_STATUSES = ["OPEN", "IN_PROGRESS", "ON_HOLD", "CLOSED", "CANCELLED"] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+
+/**
+ * One row of the Gantt chart: a task (action item) of a project. Tasks nest through `parentId`, which gives the WBS
+ * outline (1, 1.1, 1.2, 2, …). The WBS number is never stored as data: it follows from the outline.
+ */
+export interface Task {
+  /** Notion page id. Stable; external processes reference it. */
+  id: string;
+  projectId: string;
+  /** The task this one sits under; null = top level of its project. */
+  parentId: string | null;
+  /** Order among siblings. Fractional values allowed. */
+  order: number;
+  /** ITEM: what has to be done. */
+  item: string;
+  /** ISSUE TYPE, free text (Action, Issue, Risk, Milestone, …). "" = none. */
+  issueType: string;
+  /** PROGRESS: the latest progress remarks. */
+  progress: string;
+  /** Planned start: the Gantt bar starts here. */
+  start: Ymd | null;
+  /** TARGET DATE: planned finish / due date. The Gantt bar ends here. */
+  target: Ymd | null;
+  /** ACTION BY: who has to act. */
+  actionBy: string;
+  /** PERCENT complete, a whole number 0–100. */
+  percent: number;
+  status: TaskStatus;
+  closingNote: string;
+  closeDate: Ymd | null;
+  /** DATE ADDED (the day the task was created, unless changed). */
+  dateAdded: Ymd;
+  /** LAST MODIFIED: the last change made in the app. */
+  lastModified: Iso;
+  archived: boolean;
+  archivedAt?: Iso;
+  archiveBatch?: string;
+  createdAt: Iso;
+}
+
+// ---------------------------------------------------------------------------
 // Request context passed into domain functions
 // ---------------------------------------------------------------------------
 

@@ -1,18 +1,19 @@
 import "server-only";
-import type { EventSource, FieldType, NodeFlag, ProjectStatus, State } from "@/domain/types";
+import type { EventSource, FieldType, NodeFlag, ProjectStatus, State, TaskStatus } from "@/domain/types";
+import { DEFAULT_ISSUE_TYPES } from "@/domain/gantt";
 import type { PropertyConfig } from "./client";
 
 /**
- * The eight Notion databases, as data. Logical keys (left) never change; Notion names (`name`) are only
+ * The nine Notion databases, as data. Logical keys (left) never change; Notion names (`name`) are only
  * used when creating the database: afterwards the app reads and writes every property by its id.
  */
 
 /** Bump when databases or properties are added; Setup then adds what is missing. */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 /** Version written into the database description marker (`gunnebo-pm:<key>:v1`). */
 export const MARKER_VERSION = 1;
 
-export type DbKey = "settings" | "projectFields" | "milestones" | "projects" | "steps" | "history" | "notes" | "files";
+export type DbKey = "settings" | "projectFields" | "milestones" | "projects" | "steps" | "tasks" | "history" | "notes" | "files";
 
 /** Creation order: every relation points at a database created earlier. */
 export const DB_ORDER: readonly DbKey[] = [
@@ -21,6 +22,7 @@ export const DB_ORDER: readonly DbKey[] = [
   "milestones",
   "projects",
   "steps",
+  "tasks",
   "history",
   "notes",
   "files",
@@ -117,6 +119,15 @@ export const SETUP_LABELS = { CREATING: "Creating", READY: "Ready" } as const;
 
 export const KIND_LABELS = { FILE: "File", LINK: "Link" } as const;
 
+/** Task status labels in Notion (the same words as the Gantt screen). */
+export const TASK_STATUS_NOTION_LABELS: Readonly<Record<TaskStatus, string>> = {
+  OPEN: "Open",
+  IN_PROGRESS: "In progress",
+  ON_HOLD: "On hold",
+  CLOSED: "Closed",
+  CANCELLED: "Cancelled",
+};
+
 /** Event types the services log (pre-created in History → Type; others are added on first use). Keep in step with services/context EV. */
 export const KNOWN_EVENT_TYPES: readonly string[] = [
   "project.created",
@@ -143,6 +154,11 @@ export const KNOWN_EVENT_TYPES: readonly string[] = [
   "attachment.added",
   "attachment.archived",
   "attachment.restored",
+  "task.created",
+  "task.updated",
+  "task.moved",
+  "task.archived",
+  "task.restored",
   "milestone.created",
   "milestone.updated",
   "milestone.archived",
@@ -197,6 +213,17 @@ const stateOptions: SelectOptionDef[] = [
   { name: "Done", color: "green" },
   { name: "Not applicable", color: "default" },
 ];
+
+/** Colours of the issue types offered by default (others are added as plain choices on first use). */
+const ISSUE_TYPE_COLORS: Readonly<Record<string, SelectColor>> = {
+  Action: "blue",
+  Task: "default",
+  Issue: "red",
+  Risk: "orange",
+  Milestone: "purple",
+  "Change request": "yellow",
+  Decision: "green",
+};
 
 const JSON_HINT = "App data (JSON). Do not edit.";
 const MIRROR_HINT = "Copy for browsing in Notion; the app rewrites it.";
@@ -324,6 +351,47 @@ export const SCHEMA: Readonly<Record<DbKey, DbDef>> = {
       lastOp: { name: "Last op", type: "rich_text" },
     },
   },
+  tasks: {
+    key: "tasks",
+    title: "Tasks",
+    description: "Gantt tasks (action items) of projects. Change them in the app; Notion is a view.",
+    props: {
+      item: { name: "Item", type: "title" },
+      project: { name: "Project", type: "relation", relation: { target: "projects" } },
+      wbs: { name: "WBS", type: "rich_text", hint: MIRROR_HINT },
+      parent: { name: "Parent", type: "rich_text", hint: "Id of the task this one sits under (empty: top level). App data; do not edit." },
+      order: { name: "Order", type: "number", hint: "Order among the tasks under the same parent." },
+      issueType: {
+        name: "Issue type",
+        type: "select",
+        options: DEFAULT_ISSUE_TYPES.map((name) => ({ name, color: ISSUE_TYPE_COLORS[name] ?? "default" })),
+      },
+      progress: { name: "Progress", type: "rich_text" },
+      start: { name: "Start", type: "date" },
+      target: { name: "Target date", type: "date" },
+      actionBy: { name: "Action by", type: "rich_text" },
+      percent: { name: "Percent", type: "number", format: "percent" },
+      status: {
+        name: "Status",
+        type: "select",
+        options: [
+          { name: "Open", color: "gray" },
+          { name: "In progress", color: "blue" },
+          { name: "On hold", color: "yellow" },
+          { name: "Closed", color: "green" },
+          { name: "Cancelled", color: "default" },
+        ],
+      },
+      closingNote: { name: "Closing note", type: "rich_text" },
+      closeDate: { name: "Close date", type: "date" },
+      dateAdded: { name: "Date added", type: "date" },
+      lastModified: { name: "Last modified", type: "date", hint: "Last change made in the app." },
+      ...archivedProps,
+      archiveBatch: { name: "Archive batch", type: "rich_text" },
+      createOp: { name: "Create op", type: "rich_text", hint: "Keeps a retried create from adding the task twice." },
+      lastOp: { name: "Last op", type: "rich_text" },
+    },
+  },
   history: {
     key: "history",
     title: "History",
@@ -338,6 +406,7 @@ export const SCHEMA: Readonly<Record<DbKey, DbDef>> = {
         relation: { target: "steps" },
         hint: "Other steps a bulk change touched (data.stepIds).",
       },
+      task: { name: "Task", type: "relation", relation: { target: "tasks" }, hint: "Gantt task the change belongs to (data.taskId)." },
       milestone: { name: "Milestone", type: "relation", relation: { target: "milestones" } },
       milestoneKey: { name: "Milestone key", type: "rich_text" },
       type: { name: "Type", type: "select", options: KNOWN_EVENT_TYPES.map((name) => ({ name, color: "default" as const })) },

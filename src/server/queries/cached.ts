@@ -23,8 +23,10 @@ import { makeCtx, type Ctx } from "@/server/services/context";
 import { getTemplate } from "@/server/services/library";
 import { listProjectFields } from "@/server/services/projectFields";
 import { reconcileProject } from "@/server/services/projects";
+import { writeWbsFixes, type WbsFix } from "@/server/services/tasks";
 import * as archiveQ from "./archive";
 import type { ReadDeps } from "./common";
+import * as ganttQ from "./gantt";
 import * as historyQ from "./history";
 import * as libraryQ from "./library";
 import * as portfolioQ from "./portfolio";
@@ -166,8 +168,39 @@ export async function getPortfolioData(filters?: portfolioQ.PortfolioFilters): P
   return portfolioQ.getPortfolioData(getRepo(), day, filters, d);
 }
 
+/** The multi-project Gantt (projects and tasks are always read fresh). */
+export async function getGanttData(): Promise<ganttQ.GanttData> {
+  const [day, projectFields] = await Promise.all([getDay(), getCachedProjectFields()]);
+  return ganttQ.getGanttData(getRepo(), day, { projectFields });
+}
+
+export function getTaskHistory(taskId: string, cursor: string | null = null, limit?: number): Promise<historyQ.HistoryPageDTO> {
+  return ganttQ.getTaskHistory(getRepo(), taskId, cursor, limit);
+}
+
+/** After an action has answered: rewrite the WBS copies in Notion that an outline change put out of date. */
+export function scheduleWbsFixes(fixes: readonly WbsFix[]): void {
+  if (fixes.length === 0) return;
+  try {
+    after(async () => {
+      try {
+        await writeWbsFixes(getRepo(), fixes);
+      } catch {
+        // Copies only: the next outline change rewrites them.
+      }
+    });
+  } catch {
+    // Outside a request (a script or a test): nothing to schedule.
+  }
+}
+
 export async function getArchiveData(opts: { projectId?: string } = {}): Promise<archiveQ.ArchiveData> {
   return archiveQ.getArchiveData(getRepo(), opts, await deps());
+}
+
+/** Deleted Gantt tasks, one row per delete (read when the Archive's Gantt tasks tab opens). */
+export function getArchivedTasks(): Promise<archiveQ.ArchivedTaskBatch[]> {
+  return archiveQ.getArchivedTasks(getRepo());
 }
 
 export function getStepHistory(stepId: string, cursor: string | null = null, limit?: number): Promise<historyQ.HistoryPageDTO> {

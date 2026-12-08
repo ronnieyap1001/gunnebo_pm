@@ -1,6 +1,6 @@
 /**
  * Local development only: prepares the FAKE Notion with the database schema, the 64 seed milestones and
- * (with --demo) four realistic demo projects. Never runs against real Notion.
+ * (with --demo) four realistic demo projects with Gantt tasks. Never runs against real Notion.
  *
  *   npx tsx --conditions=react-server scripts/dev-seed.ts [--file data/fake-notion.json] [--demo]
  *
@@ -145,6 +145,63 @@ const DEMO: DemoProject[] = [
   },
 ];
 
+/** Gantt tasks of the demo projects (a task with `children` is a summary task: its dates come from them). */
+interface DemoTask {
+  item: string;
+  type?: string;
+  by?: string;
+  start?: string;
+  target?: string;
+  percent?: number;
+  status?: "OPEN" | "IN_PROGRESS" | "ON_HOLD" | "CLOSED" | "CANCELLED";
+  progress?: string;
+  closing?: string;
+  children?: DemoTask[];
+}
+
+const DEMO_TASKS: Record<string, DemoTask[]> = {
+  C0822: [
+    {
+      item: "Engineering",
+      children: [
+        { item: "BOM release", type: "Action", by: "PE team", start: "2026-11-23", target: "2026-12-11", percent: 60, progress: "PE promised the BOM by end of next week." },
+        { item: "Customer drawings approval", type: "Action", by: "Alex Tan", start: "2026-11-30", target: "2026-12-16", percent: 40 },
+        { item: "Passport reader alternatives", type: "Risk", by: "Marco", start: "2026-12-01", target: "2026-12-18", percent: 30, status: "ON_HOLD", progress: "Supplier confirms a 14-week lead time. Waiting for two other quotes." },
+      ],
+    },
+    {
+      item: "Factory",
+      children: [
+        { item: "Production", type: "Task", by: "Factory Kunshan", start: "2026-12-14", target: "2027-01-08" },
+        { item: "FAT at factory", type: "Milestone", by: "Factory Kunshan", target: "2027-01-12" },
+      ],
+    },
+    {
+      item: "Commercial",
+      children: [
+        { item: "Pre-delivery invoice", type: "Action", by: "Finance", start: "2026-11-25", target: "2026-12-04" },
+        { item: "CR-02: one extra lane", type: "Change request", by: "Alex Tan", start: "2026-11-16", target: "2026-11-27", status: "CLOSED", closing: "Approved by SITA, PO amended." },
+      ],
+    },
+  ],
+  C0815: [
+    { item: "FAT punch list (lanes 7-9)", type: "Issue", by: "Factory Kunshan", start: "2026-11-30", target: "2026-12-12", percent: 50, progress: "3 cosmetic items. Fixing this week." },
+    {
+      item: "Shipment",
+      children: [
+        { item: "Freight booking", type: "Action", by: "Logistics", start: "2026-12-07", target: "2026-12-16" },
+        { item: "Final packing list", type: "Action", by: "Logistics", start: "2026-12-07", target: "2026-12-10", percent: 20 },
+        { item: "Ex-works", type: "Milestone", target: "2026-12-20" },
+      ],
+    },
+    { item: "Site installation", type: "Task", by: "Site team", start: "2027-01-11", target: "2027-02-05" },
+  ],
+  C0809: [
+    { item: "Factory lead time and costing", type: "Issue", by: "Factory", start: "2026-11-02", target: "2026-11-27", percent: 20, progress: "Blocked: no answer after two reminders." },
+    { item: "Proposal", type: "Task", by: "Alex Tan", start: "2026-12-01", target: "2026-12-22", percent: 10 },
+  ],
+};
+
 async function main() {
   const { getRepo, getStorageAdmin } = await import("../src/server/repo");
   const services = await import("../src/server/services");
@@ -174,9 +231,32 @@ async function main() {
 
   if (!demo) return;
 
+  async function addTasks(projectId: string, list: DemoTask[], parentId: string | null) {
+    for (const t of list) {
+      const fields = {
+        item: t.item,
+        issueType: t.type ?? "",
+        actionBy: t.by ?? "",
+        start: t.start ?? null,
+        target: t.target ?? null,
+        percent: t.percent ?? 0,
+        status: t.status ?? (t.percent ? "IN_PROGRESS" : "OPEN"),
+        progress: t.progress ?? "",
+        closingNote: t.closing ?? "",
+        dateAdded: "2026-11-02",
+      };
+      const r = await services.createTask(await ctxFor(), { projectId, parentId, fields });
+      if (t.children) await addTasks(projectId, t.children, r.upserts[0].id);
+    }
+  }
+
   for (const p of DEMO) {
-    if (await repo.projects.findByCode(p.code)) {
-      console.log(`  demo: ${p.code} exists, skipped`);
+    const existing = await repo.projects.findByCode(p.code);
+    if (existing) {
+      if (DEMO_TASKS[p.code] && (await repo.tasks.listByProject(existing.id)).length === 0) {
+        await addTasks(existing.id, DEMO_TASKS[p.code], null);
+        console.log(`  demo: ${p.code} Gantt tasks added`);
+      } else console.log(`  demo: ${p.code} exists, skipped`);
       continue;
     }
     const ctx = await ctxFor();
@@ -208,6 +288,7 @@ async function main() {
     for (const [key, link] of Object.entries(p.links ?? {})) {
       await services.addLink(await ctxFor(), { projectId, stepId: byKey.get(key)!.id, ...link });
     }
+    if (DEMO_TASKS[p.code]) await addTasks(projectId, DEMO_TASKS[p.code], null);
     console.log(`  demo: ${p.code} ${p.name}`);
   }
 }

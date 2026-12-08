@@ -40,7 +40,7 @@ export function toSnapshotRow(s: TemplateSnapshotDTO): SnapshotRow {
   };
 }
 
-export const ARCHIVE_TABS = ["projects", "milestones", "project-fields", "project-items", "snapshots"] as const;
+export const ARCHIVE_TABS = ["projects", "milestones", "project-fields", "project-items", "snapshots", "tasks"] as const;
 export type ArchiveTab = (typeof ARCHIVE_TABS)[number];
 
 export function archiveTabOf(raw: unknown): ArchiveTab {

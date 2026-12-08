@@ -14,13 +14,14 @@ import { createNotionRepo } from "@/server/repo/notionRepo";
 import { FAKE_OPTS, runSetup, setupFake, text } from "./helpers";
 
 describe("schema setup end-to-end", () => {
-  it("creates the parent page and all 8 databases, then finishes the schema work", async () => {
+  it("creates the parent page and all 9 databases, then finishes the schema work", async () => {
     const notion = createFakeNotion();
     const messages = await runSetup(notion);
-    expect(messages.slice(0, 8)).toEqual(DB_ORDER.map((k, i) => `Created database ${SCHEMA[k].title} (${i + 1} of 8)`));
+    expect(DB_ORDER).toHaveLength(9);
+    expect(messages.slice(0, 9)).toEqual(DB_ORDER.map((k, i) => `Created database ${SCHEMA[k].title} (${i + 1} of 9)`));
     expect(messages).toContain('Named the Steps link on Projects "Steps"');
     expect(messages).toContain("Saved the property map in Settings");
-    expect(messages.some((m) => m.startsWith("Locked the layout of 8 databases"))).toBe(true);
+    expect(messages.some((m) => m.startsWith("Locked the layout of 9 databases"))).toBe(true);
     expect(messages.at(-1)).toBe("Notion is set up.");
 
     const reg = await discoverRegistry(notion, FAKE_OPTS);
@@ -144,6 +145,44 @@ describe("schema setup end-to-end", () => {
     const fixed = await discoverRegistry(notion, FAKE_OPTS);
     expect(fixed.dbs.history!.missing).toEqual([]);
     expect(fixed.dbs.history!.props.hash).not.toBe(reg.dbs.history!.props.hash);
+  });
+
+  it("upgrades an install made before the Gantt: adds the Tasks database and History's Task link, keeps the data", async () => {
+    const { notion, repo } = await setupFake();
+    const project = await repo.projects.create({
+      code: "C0001",
+      name: "Kept",
+      status: "ACTIVE",
+      details: {},
+      flow: { nodes: {}, edges: [] },
+      cells: {},
+      progress: 0,
+      templateRevision: 0,
+      syncDismissed: {},
+      setup: "READY",
+      archived: false,
+    });
+    // What an install from before the Gantt looks like: no Tasks database, no Task link on History.
+    const reg = await discoverRegistry(notion, FAKE_OPTS);
+    await notion.dataSources.update({ data_source_id: reg.dbs.history!.dataSourceId, properties: { [reg.dbs.history!.props.task]: null } });
+    await notion.databases.update({ database_id: reg.dbs.tasks!.databaseId, in_trash: true });
+
+    const handle = createRegistryHandle(notion, FAKE_OPTS);
+    const admin = createStorageAdmin(notion, handle, FAKE_OPTS);
+    await admin.resetCaches();
+    const before = await admin.status();
+    expect(before.schemaReady).toBe(false);
+    expect(before.databases.filter((d) => !d.ok).map((d) => d.name)).toEqual(["Tasks", "History"]);
+
+    expect((await admin.runSchemaStep()).message).toBe("Created database Tasks (6 of 9)");
+    expect((await admin.runSchemaStep()).message).toBe("Added 1 missing property to History");
+    expect((await runSetup(notion)).at(-1)).toBe("Notion is set up.");
+    await admin.resetCaches();
+    expect((await admin.status()).schemaReady).toBe(true);
+
+    const fresh = createNotionRepo(notion, createRegistryHandle(notion, FAKE_OPTS));
+    expect((await fresh.projects.get(project.id))?.name).toBe("Kept");
+    expect(await fresh.tasks.list()).toEqual([]);
   });
 
   it("matches by title when the marker is missing, and warns about duplicates", async () => {
