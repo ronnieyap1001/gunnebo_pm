@@ -1,13 +1,12 @@
 "use client";
 
-/** The Gantt's (and the Tasks page's) view settings (zoom, columns, widths, filters, collapsed rows), kept in this browser. */
+/** The Gantt's view settings (zoom, columns, widths, filters, collapsed rows), kept in this browser. */
 import { useEffect, useRef, useState } from "react";
 import { GANTT_SCALES, isTaskStatus, type GanttScale } from "@/domain/gantt";
 import { PROJECT_STATUSES, type ProjectStatus, type TaskStatus } from "@/domain/types";
 import { COLUMNS, isColKey, type ColKey } from "./columns";
 
 export const GANTT_PREFS_KEY = "gpm.gantt.v1";
-export const TASKS_PREFS_KEY = "gpm.tasks.v1";
 
 export interface GanttPrefs {
   scale: GanttScale;
@@ -47,11 +46,6 @@ export const DEFAULT_PREFS: GanttPrefs = {
   taskTypes: [],
 };
 
-/** The Tasks page: Task type instead of Issue type (always Task there), the Note shown. */
-export const DEFAULT_TASKS_PREFS: GanttPrefs = {
-  ...DEFAULT_PREFS,
-  hidden: ["issueType", "progress", "closingNote", "baselineRevision", "version", "closeDate", "dateAdded", "lastModified", "project"],
-};
 
 /** The columns there were before settings remembered which columns they had seen (Dec 2026). */
 const LEGACY_COLUMNS: readonly ColKey[] = [

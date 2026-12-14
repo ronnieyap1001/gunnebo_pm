@@ -1,0 +1,166 @@
+/**
+ * The Tasks board (Microsoft Planner style): the tasks of issue type Task, grouped into columns by status, task type,
+ * person or project. Dropping a card in another column changes the field the board is grouped by.
+ * Pure functions (no React), so they are tested on their own.
+ */
+import { isOverdue, isTaskDone, isTaskIssueType, TASK_TYPES } from "@/domain/gantt";
+import type { Task, TaskStatus, Ymd } from "@/domain/types";
+import type { GanttProjectDTO } from "@/server/queries";
+
+export const GROUP_BYS = ["status", "taskType", "actionBy", "project"] as const;
+export type GroupBy = (typeof GROUP_BYS)[number];
+
+export const GROUP_BY_LABELS: Readonly<Record<GroupBy, string>> = {
+  status: "Progress",
+  taskType: "Task type",
+  actionBy: "Assigned to",
+  project: "Project",
+};
+
+/** Planner's progress columns. Cancelled tasks sit with the completed ones. */
+export const STATUS_COLUMNS: readonly { status: TaskStatus; label: string }[] = [
+  { status: "OPEN", label: "Not started" },
+  { status: "IN_PROGRESS", label: "In progress" },
+  { status: "ON_HOLD", label: "On hold" },
+  { status: "CLOSED", label: "Completed" },
+];
+
+export interface BoardColumn {
+  /** Unique within the board. */
+  key: string;
+  label: string;
+  /** What a card dropped here (or a task added here) gets; null = cards can't be dropped here. */
+  patch: Record<string, unknown> | null;
+  /** A task added in this column belongs to this project (grouped by project). */
+  projectId?: string;
+  tasks: Task[];
+  /** Completed or cancelled tasks, listed apart under the open ones (not in the "Completed" column itself). */
+  done: Task[];
+}
+
+export interface BoardFilters {
+  search: string;
+  /** Project ids ([] = all). */
+  projects: readonly string[];
+  /** Task types, lower case; "" = no type ([] = all). */
+  taskTypes: readonly string[];
+  /** Action by, lower case; "" = nobody ([] = everyone). */
+  people: readonly string[];
+  lateOnly: boolean;
+}
+
+export const NO_FILTERS: BoardFilters = { search: "", projects: [], taskTypes: [], people: [], lateOnly: false };
+
+/** Cards in a column: late ones and the nearest due dates first, then those without a date, newest last. */
+export function compareCards(a: Task, b: Task): number {
+  const da = a.target ?? "9999-99-99";
+  const db = b.target ?? "9999-99-99";
+  return da < db ? -1 : da > db ? 1 : a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0;
+}
+
+/** The tasks the board shows: issue type Task, of a listed project, matching the filters. */
+export function boardTasks(tasks: readonly Task[], projects: readonly GanttProjectDTO[], f: BoardFilters, today: Ymd): Task[] {
+  const listed = new Map(projects.map((p) => [p.id, p]));
+  const wanted = new Set(f.projects);
+  const types = new Set(f.taskTypes);
+  const people = new Set(f.people);
+  const q = f.search.trim().toLowerCase();
+  return tasks.filter((t) => {
+    if (t.archived || !isTaskIssueType(t.issueType)) return false;
+    const p = listed.get(t.projectId);
+    if (!p) return false;
+    if (wanted.size && !wanted.has(t.projectId)) return false;
+    if (types.size && !types.has(t.taskType.trim().toLowerCase())) return false;
+    if (people.size && !people.has(t.actionBy.trim().toLowerCase())) return false;
+    if (f.lateOnly && !isOverdue(t, today)) return false;
+    if (q) {
+      const hay = [t.item, t.taskType, t.actionBy, t.note, t.progress, p.code, p.name].join("\n").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function byText(a: string, b: string): number {
+  return a.localeCompare(b, "en-GB", { sensitivity: "base" });
+}
+
+/** The columns of the board, each with its cards sorted. */
+export function buildColumns(tasks: readonly Task[], groupBy: GroupBy, projects: readonly GanttProjectDTO[]): BoardColumn[] {
+  const cols: BoardColumn[] = [];
+  const add = (key: string, label: string, patch: Record<string, unknown> | null, projectId?: string) => {
+    const c: BoardColumn = { key, label, patch, projectId, tasks: [], done: [] };
+    cols.push(c);
+    return c;
+  };
+  const place = (c: BoardColumn | undefined, t: Task, splitDone: boolean) => {
+    if (!c) return;
+    if (splitDone && isTaskDone(t.status)) c.done.push(t);
+    else c.tasks.push(t);
+  };
+
+  switch (groupBy) {
+    case "status": {
+      const byStatus = new Map<TaskStatus, BoardColumn>();
+      for (const s of STATUS_COLUMNS) byStatus.set(s.status, add(s.status, s.label, { status: s.status }));
+      byStatus.set("CANCELLED", byStatus.get("CLOSED")!);
+      for (const t of tasks) place(byStatus.get(t.status), t, false);
+      break;
+    }
+    case "taskType": {
+      const byType = new Map<string, BoardColumn>();
+      for (const tt of TASK_TYPES) byType.set(tt.toLowerCase(), add(`type:${tt}`, tt, { taskType: tt }));
+      const none = add("type:", "No type", { taskType: "" });
+      for (const t of tasks) place(byType.get(t.taskType.trim().toLowerCase()) ?? none, t, true);
+      break;
+    }
+    case "actionBy": {
+      const names = new Map<string, string>();
+      for (const t of tasks) {
+        const v = t.actionBy.trim();
+        if (v && !names.has(v.toLowerCase())) names.set(v.toLowerCase(), v);
+      }
+      const byPerson = new Map<string, BoardColumn>();
+      byPerson.set("", add("by:", "Unassigned", { actionBy: "" }));
+      for (const [k, v] of [...names].sort((a, b) => byText(a[1], b[1]))) byPerson.set(k, add(`by:${k}`, v, { actionBy: v }));
+      for (const t of tasks) place(byPerson.get(t.actionBy.trim().toLowerCase()), t, true);
+      break;
+    }
+    case "project": {
+      const used = new Set(tasks.map((t) => t.projectId));
+      const byProject = new Map<string, BoardColumn>();
+      for (const p of projects) {
+        // Projects without tasks only while they are live, so a first task can be added to them.
+        if (!used.has(p.id) && p.status !== "ACTIVE" && p.status !== "ON_HOLD") continue;
+        byProject.set(p.id, add(`project:${p.id}`, `${p.code} · ${p.name}`, null, p.id));
+      }
+      for (const t of tasks) place(byProject.get(t.projectId), t, true);
+      break;
+    }
+  }
+  for (const c of cols) {
+    c.tasks.sort(compareCards);
+    c.done.sort((a, b) => byText(b.closeDate ?? "", a.closeDate ?? "") || compareCards(a, b));
+  }
+  return cols;
+}
+
+/** The change that moves a task into a column, or null when it is already there (or can't move there). */
+export function dropPatch(t: Task, col: BoardColumn): Record<string, unknown> | null {
+  if (!col.patch) return null;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(col.patch)) {
+    const cur = (t as unknown as Record<string, unknown>)[k];
+    if (k === "status" && v === "CLOSED" && isTaskDone(t.status)) continue;
+    if (typeof cur === "string" && typeof v === "string" ? cur.trim().toLowerCase() !== v.trim().toLowerCase() : cur !== v) out[k] = v;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** "AT" for "Alex Tan", "PE" for "PE team", "?" for nobody. */
+export function initials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return "?";
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[1][0]).toUpperCase();
+}
