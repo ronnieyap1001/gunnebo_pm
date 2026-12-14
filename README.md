@@ -120,10 +120,17 @@ Tasks live in the Notion database **Tasks**; every change is recorded in History
 
 ## Tasks
 
-**Tasks** in the sidebar (or **G** then **K**) is the task list: the same Gantt, showing only the rows of issue
-type **Task**, with their **Task type**: **Follow up**, **Action** or **Info**. Filter by Task type next to Status.
-A task added here is a Task automatically. In the Task type cell, type **F**, **A** or **I** to pick one (or
-press Enter for the list). Tasks has its own columns and filters, remembered in this browser.
+**Tasks** in the sidebar (or **G** then **K**) is a board like Microsoft Planner: one card per task (issue type
+**Task**) of every project, in columns. **Group by** switches the columns between Progress (Not started, In
+progress, On hold, Completed), Task type (**Follow up**, **Action**, **Info**), Assigned to and Project.
+
+- Drag a card to another column to change its progress, type or person (by project, cards stay put).
+- Tick the circle on a card to complete it. Completed tasks fold away under each column.
+- **+ Add task** at the top of a column: type the name, pick the project, press **Enter**.
+- Click a card for its details: name, type, assigned to, progress, start and due dates, percent done, notes.
+- Filter by project, task type, person or late tasks; the search looks in names, notes and projects.
+
+The cards are the same tasks as on the Gantt, so a change on one shows on the other.
 
 ## Backups
 

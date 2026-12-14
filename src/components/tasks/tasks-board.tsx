@@ -1,0 +1,810 @@
+"use client";
+
+/**
+ * Tasks: a Microsoft Planner style board of the tasks (issue type Task) of every project. Columns are the progress
+ * (Not started, In progress, On hold, Completed), the task type, the person or the project; drag a card to another
+ * column to change it, tick its circle to complete it, click it for the details. Tasks are the same rows as on the
+ * Gantt (Notion database Tasks), so a change here shows there too.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useStore } from "zustand";
+import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
+import { toast } from "sonner";
+import { Calendar, CheckCircle2, ChevronDown, ChevronRight, Circle, FileText, Loader2, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { formatYmd } from "@/domain/dates";
+import { isOverdue, isTaskDone, TASK_ISSUE_TYPE, TASK_LIMITS, TASK_STATUS_LABELS, TASK_STATUS_TONE, TASK_TYPES } from "@/domain/gantt";
+import { TASK_STATUSES, type Task, type TaskStatus, type Ymd } from "@/domain/types";
+import type { GanttData, GanttProjectDTO } from "@/server/queries";
+import { cn } from "@/lib/utils";
+import { useHotkeys } from "@/lib/hotkeys";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { DateField } from "@/components/fields/value-editor";
+import { EmptyState } from "@/components/common/empty-state";
+import { MultiFilter } from "@/components/portfolio/multi-filter";
+import { PageHeader } from "@/components/shell/page-header";
+import { createGanttApi } from "@/components/gantt/api";
+import { SuggestInput } from "@/components/gantt/editors";
+import { createGanttStore } from "@/components/gantt/store";
+import {
+  boardTasks,
+  buildColumns,
+  dropPatch,
+  GROUP_BY_LABELS,
+  GROUP_BYS,
+  initials,
+  NO_FILTERS,
+  type BoardColumn,
+  type BoardFilters,
+  type GroupBy,
+} from "./board-model";
+
+const PREFS_KEY = "gpm.tasks.board.v1";
+const STALE_MS = 60_000;
+const NONE = "~none";
+
+/** Planner-like label colours of the task types. */
+export const TASK_TYPE_STYLE: Readonly<Record<string, { chip: string; bar: string }>> = {
+  "Follow up": { chip: "bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100", bar: "bg-amber-400" },
+  Action: { chip: "bg-sky-100 text-sky-900 dark:bg-sky-900/50 dark:text-sky-100", bar: "bg-sky-500" },
+  Info: { chip: "bg-zinc-200 text-zinc-800 dark:bg-zinc-700 dark:text-zinc-100", bar: "bg-zinc-400" },
+};
+
+interface BoardPrefs {
+  groupBy: GroupBy;
+  filters: BoardFilters;
+  /** Columns whose completed tasks are shown. */
+  openDone: string[];
+  /** Project of the last task added (the default for the next one). */
+  lastProject: string | null;
+}
+
+const DEFAULT_BOARD_PREFS: BoardPrefs = { groupBy: "status", filters: NO_FILTERS, openDone: [], lastProject: null };
+
+function readPrefs(): BoardPrefs {
+  try {
+    const raw = window.localStorage.getItem(PREFS_KEY);
+    if (!raw) return DEFAULT_BOARD_PREFS;
+    const v = JSON.parse(raw) as Partial<BoardPrefs>;
+    const strings = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === "string").slice(0, 500) : []);
+    const f = (v.filters ?? {}) as Partial<BoardFilters>;
+    return {
+      groupBy: (GROUP_BYS as readonly unknown[]).includes(v.groupBy) ? (v.groupBy as GroupBy) : "status",
+      filters: {
+        search: "",
+        projects: strings(f.projects),
+        taskTypes: strings(f.taskTypes),
+        people: strings(f.people),
+        lateOnly: f.lateOnly === true,
+      },
+      openDone: strings(v.openDone),
+      lastProject: typeof v.lastProject === "string" ? v.lastProject : null,
+    };
+  } catch {
+    return DEFAULT_BOARD_PREFS;
+  }
+}
+
+function dueText(ymd: Ymd, today: Ymd): string {
+  if (ymd === today) return "Today";
+  return formatYmd(ymd).replace(/ \d{4}$/, ymd.slice(0, 4) === today.slice(0, 4) ? "" : ` ${ymd.slice(0, 4)}`);
+}
+
+export function TasksBoard({ data }: { data: GanttData }) {
+  const [store] = useState(() => createGanttStore(data.tasks, data.readAt));
+  const tasks = useStore(store, (s) => s.tasks);
+  const [meta, setMeta] = useState(() => ({ projects: data.projects, people: data.people, today: data.today }));
+  const todayRef = useRef(meta.today);
+  todayRef.current = meta.today;
+  const [api] = useState(() => createGanttApi({ store, today: () => todayRef.current }));
+  const saving = useSyncExternalStore(api.subscribePending, api.pending, () => 0);
+  const [prefs, setPrefs] = useState<BoardPrefs>(DEFAULT_BOARD_PREFS);
+  const [loaded, setLoaded] = useState(false);
+  const [search, setSearch] = useState("");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [adding, setAdding] = useState<string | null>(null);
+  const [reloading, setReloading] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setPrefs(readPrefs());
+    setLoaded(true);
+  }, []);
+  // Saved only once read, so the defaults of the first render never overwrite them.
+  useEffect(() => {
+    if (!loaded) return;
+    try {
+      window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    } catch {
+      /* private mode */
+    }
+  }, [prefs, loaded]);
+
+  const update = useCallback((p: Partial<BoardPrefs>) => setPrefs((x) => ({ ...x, ...p })), []);
+  const setFilters = (f: Partial<BoardFilters>) => update({ filters: { ...prefs.filters, ...f } });
+
+  const reload = useCallback(async () => {
+    setReloading(true);
+    const d = await api.reload();
+    setReloading(false);
+    if (d) setMeta({ projects: d.projects, people: d.people, today: d.today });
+  }, [api]);
+
+  useEffect(() => {
+    let last = Date.now();
+    const onVisible = () => {
+      if (document.visibilityState !== "visible" || Date.now() - last < STALE_MS) return;
+      last = Date.now();
+      void reload();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [reload]);
+
+  useEffect(() => {
+    if (!saving) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [saving]);
+
+  useHotkeys({
+    "/": (e) => {
+      if (document.querySelector("[role='dialog'][data-state='open']")) return;
+      e.preventDefault();
+      searchRef.current?.focus();
+    },
+  });
+
+  const taskList = useMemo(() => Object.values(tasks), [tasks]);
+  const filters = useMemo(() => ({ ...prefs.filters, search }), [prefs.filters, search]);
+  const shown = useMemo(() => boardTasks(taskList, meta.projects, filters, meta.today), [taskList, meta.projects, filters, meta.today]);
+  const allTasks = useMemo(() => boardTasks(taskList, meta.projects, NO_FILTERS, meta.today), [taskList, meta.projects, meta.today]);
+  const columns = useMemo(() => buildColumns(shown, prefs.groupBy, meta.projects), [shown, prefs.groupBy, meta.projects]);
+  const projectById = useMemo(() => new Map(meta.projects.map((p) => [p.id, p])), [meta.projects]);
+  const people = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const n of [...meta.people, ...taskList.map((t) => t.actionBy)]) {
+      const v = n.trim();
+      if (v && !m.has(v.toLowerCase())) m.set(v.toLowerCase(), v);
+    }
+    return [...m.values()].sort((a, b) => a.localeCompare(b, "en-GB", { sensitivity: "base" }));
+  }, [meta.people, taskList]);
+  const liveProjects = useMemo(() => meta.projects.filter((p) => p.status === "ACTIVE" || p.status === "ON_HOLD"), [meta.projects]);
+  const late = useMemo(() => allTasks.filter((t) => isOverdue(t, meta.today)).length, [allTasks, meta.today]);
+
+  const openTask = openId ? tasks[openId] : undefined;
+  const dragTask = dragId ? tasks[dragId] : undefined;
+
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+
+  function onDragStart(e: DragStartEvent) {
+    setDragId(String(e.active.id));
+  }
+
+  function onDragEnd(e: DragEndEvent) {
+    setDragId(null);
+    const t = tasks[String(e.active.id)];
+    const col = columns.find((c) => c.key === e.over?.id);
+    if (!t || !col) return;
+    if (!col.patch) {
+      if (col.projectId && col.projectId !== t.projectId) toast("A task stays in its project. Group by Progress, Task type or Assigned to, to drag it.");
+      return;
+    }
+    const patch = dropPatch(t, col);
+    if (patch) api.updateTask(t.id, patch);
+  }
+
+  function toggleDone(t: Task) {
+    api.updateTask(t.id, { status: isTaskDone(t.status) ? "OPEN" : "CLOSED" });
+  }
+
+  function addTask(col: BoardColumn, item: string, projectId: string) {
+    const fields: Record<string, unknown> = { item, issueType: TASK_ISSUE_TYPE, ...(col.patch ?? {}) };
+    if (fields.status === "CLOSED") delete fields.status;
+    const id = api.createTask({ projectId, parentId: null, fields });
+    if (id && !col.projectId) update({ lastProject: projectId });
+    return id;
+  }
+
+  const filtered =
+    search.trim() !== "" || prefs.filters.projects.length > 0 || prefs.filters.taskTypes.length > 0 || prefs.filters.people.length > 0 || prefs.filters.lateOnly;
+
+  return (
+    <main className="flex h-svh min-h-0 flex-col">
+      <PageHeader
+        title="Tasks"
+        description="Follow ups, actions and info of every project. Drag a card to another column, tick the circle to complete it, click it for details."
+        actions={
+          <>
+            <span className="text-xs text-muted-foreground" aria-live="polite">
+              {saving ? (
+                <span className="inline-flex items-center gap-1">
+                  <Loader2 className="size-3 animate-spin" aria-hidden /> Saving…
+                </span>
+              ) : null}
+            </span>
+            <Button variant="outline" size="sm" onClick={() => void reload()} disabled={reloading} title="Load the latest from Notion">
+              <RefreshCw className={cn(reloading && "animate-spin")} aria-hidden /> Refresh
+            </Button>
+          </>
+        }
+      />
+
+      <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
+        <div className="relative w-56 max-w-full">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input
+            ref={searchRef}
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setSearch("");
+            }}
+            placeholder="Search tasks"
+            aria-label="Search tasks"
+            className="h-8 pl-8"
+          />
+        </div>
+        <MultiFilter
+          label="Projects"
+          options={meta.projects.map((p) => ({ id: p.id, label: `${p.code} · ${p.name}` }))}
+          selected={[...prefs.filters.projects]}
+          onChange={(ids) => setFilters({ projects: ids })}
+        />
+        <MultiFilter
+          label="Task type"
+          options={[...TASK_TYPES.map((t) => ({ id: t.toLowerCase(), label: t })), { id: NONE, label: "(no type)" }]}
+          selected={prefs.filters.taskTypes.map((t) => (t === "" ? NONE : t))}
+          onChange={(ids) => setFilters({ taskTypes: ids.map((id) => (id === NONE ? "" : id)) })}
+        />
+        <MultiFilter
+          label="Assigned to"
+          options={[{ id: NONE, label: "(unassigned)" }, ...people.map((p) => ({ id: p.toLowerCase(), label: p }))]}
+          selected={prefs.filters.people.map((p) => (p === "" ? NONE : p))}
+          onChange={(ids) => setFilters({ people: ids.map((id) => (id === NONE ? "" : id)) })}
+        />
+        <button
+          type="button"
+          aria-pressed={prefs.filters.lateOnly}
+          onClick={() => setFilters({ lateOnly: !prefs.filters.lateOnly })}
+          className={cn(
+            "inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs transition-colors",
+            prefs.filters.lateOnly ? "border-foreground/25 bg-accent font-medium" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+          )}
+        >
+          Late
+          {late ? <span className="rounded-full bg-[var(--state-b-solid)] px-1.5 text-[10px] font-semibold text-white tabular-nums">{late}</span> : null}
+        </button>
+        {filtered ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 text-xs text-muted-foreground"
+            onClick={() => {
+              setSearch("");
+              update({ filters: NO_FILTERS });
+            }}
+          >
+            <X aria-hidden /> Reset
+          </Button>
+        ) : null}
+        <div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+          <span className="tabular-nums">
+            {shown.length}
+            {filtered ? ` of ${allTasks.length}` : ""} {allTasks.length === 1 ? "task" : "tasks"}
+          </span>
+          <span>Group by</span>
+          <Select value={prefs.groupBy} onValueChange={(v) => update({ groupBy: v as GroupBy })}>
+            <SelectTrigger size="sm" className="h-7 w-36 text-xs" aria-label="Group by">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {GROUP_BYS.map((g) => (
+                <SelectItem key={g} value={g}>
+                  {GROUP_BY_LABELS[g]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      {meta.projects.length === 0 ? (
+        <EmptyState className="flex-1" title="No projects yet">
+          Tasks belong to a project. Create a project first, then add its tasks here.
+        </EmptyState>
+      ) : (
+        <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragId(null)}>
+          <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto bg-muted/30 p-4" role="list" aria-label="Task board">
+            {columns.map((col) => (
+              <Column
+                key={col.key}
+                col={col}
+                groupBy={prefs.groupBy}
+                today={meta.today}
+                projectById={projectById}
+                liveProjects={liveProjects}
+                defaultProject={prefs.filters.projects.length === 1 ? prefs.filters.projects[0] : prefs.lastProject}
+                adding={adding === col.key}
+                onAddOpen={(on) => setAdding(on ? col.key : null)}
+                onAdd={(item, projectId) => addTask(col, item, projectId)}
+                showDone={prefs.openDone.includes(col.key)}
+                onToggleDone={() =>
+                  update({ openDone: prefs.openDone.includes(col.key) ? prefs.openDone.filter((k) => k !== col.key) : [...prefs.openDone, col.key] })
+                }
+                onOpen={setOpenId}
+                onComplete={toggleDone}
+                dragging={dragId}
+              />
+            ))}
+          </div>
+          <DragOverlay dropAnimation={null}>
+            {dragTask ? (
+              <Card task={dragTask} project={projectById.get(dragTask.projectId)} today={meta.today} showProject={prefs.groupBy !== "project"} overlay />
+            ) : null}
+          </DragOverlay>
+        </DndContext>
+      )}
+
+      <TaskDialog
+        task={openTask}
+        project={openTask ? projectById.get(openTask.projectId) : undefined}
+        today={meta.today}
+        people={people}
+        onClose={() => setOpenId(null)}
+        onChange={(patch) => openTask && api.updateTask(openTask.id, patch)}
+        onDelete={() => {
+          if (!openTask) return;
+          api.archiveTask(openTask.id, { wbs: "" });
+          setOpenId(null);
+        }}
+      />
+    </main>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Column
+// ---------------------------------------------------------------------------
+
+function Column(props: {
+  col: BoardColumn;
+  groupBy: GroupBy;
+  today: Ymd;
+  projectById: Map<string, GanttProjectDTO>;
+  liveProjects: GanttProjectDTO[];
+  defaultProject: string | null;
+  adding: boolean;
+  onAddOpen: (on: boolean) => void;
+  onAdd: (item: string, projectId: string) => string | null;
+  showDone: boolean;
+  onToggleDone: () => void;
+  onOpen: (id: string) => void;
+  onComplete: (t: Task) => void;
+  dragging: string | null;
+}) {
+  const { col } = props;
+  const { setNodeRef, isOver } = useDroppable({ id: col.key });
+  const canDrop = Boolean(col.patch) && props.dragging !== null;
+  const count = col.tasks.length + col.done.length;
+  const card = (t: Task) => (
+    <DraggableCard
+      key={t.id}
+      task={t}
+      project={props.projectById.get(t.projectId)}
+      today={props.today}
+      showProject={props.groupBy !== "project"}
+      onOpen={() => props.onOpen(t.id)}
+      onComplete={() => props.onComplete(t)}
+    />
+  );
+  return (
+    <section role="listitem" aria-label={col.label} className="flex w-72 shrink-0 flex-col">
+      <header className="mb-2 flex items-center gap-2 px-1">
+        <h2 className="min-w-0 truncate text-sm font-semibold" title={col.label}>
+          {col.label}
+        </h2>
+        <span className="text-xs text-muted-foreground tabular-nums">{count}</span>
+      </header>
+      {props.adding ? (
+        <AddCard
+          liveProjects={props.liveProjects}
+          fixedProject={col.projectId ? props.projectById.get(col.projectId) : undefined}
+          defaultProject={props.defaultProject}
+          onAdd={props.onAdd}
+          onClose={() => props.onAddOpen(false)}
+        />
+      ) : (
+        <button
+          type="button"
+          onClick={() => props.onAddOpen(true)}
+          className="mb-2 flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-background hover:text-foreground"
+        >
+          <Plus className="size-4" aria-hidden /> Add task
+        </button>
+      )}
+      <div
+        ref={setNodeRef}
+        className={cn(
+          "flex min-h-24 flex-1 flex-col gap-2 overflow-y-auto rounded-lg p-1 transition-colors",
+          canDrop && "bg-muted/60",
+          canDrop && isOver && "bg-primary/10 ring-2 ring-primary/40",
+        )}
+      >
+        {col.tasks.map(card)}
+        {col.done.length ? (
+          <>
+            <button
+              type="button"
+              onClick={props.onToggleDone}
+              aria-expanded={props.showDone}
+              className="mt-1 flex items-center gap-1 self-start rounded px-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+            >
+              {props.showDone ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+              Completed tasks {col.done.length}
+            </button>
+            {props.showDone ? col.done.map(card) : null}
+          </>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function AddCard(props: {
+  liveProjects: GanttProjectDTO[];
+  fixedProject?: GanttProjectDTO;
+  defaultProject: string | null;
+  onAdd: (item: string, projectId: string) => string | null;
+  onClose: () => void;
+}) {
+  const [text, setText] = useState("");
+  const [projectId, setProjectId] = useState<string>(() => {
+    if (props.fixedProject) return props.fixedProject.id;
+    if (props.defaultProject && props.liveProjects.some((p) => p.id === props.defaultProject)) return props.defaultProject;
+    return props.liveProjects[0]?.id ?? "";
+  });
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  const submit = () => {
+    const item = text.trim();
+    if (!item) return;
+    if (!projectId) {
+      toast.error("Choose the project the task belongs to.");
+      return;
+    }
+    if (props.onAdd(item, projectId)) setText("");
+    ref.current?.focus();
+  };
+  return (
+    <div className="mb-2 space-y-2 rounded-lg border bg-background p-2 shadow-sm">
+      <Input
+        ref={ref}
+        value={text}
+        maxLength={TASK_LIMITS.item}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            submit();
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            props.onClose();
+          }
+        }}
+        placeholder="Enter a task name"
+        aria-label="Task name"
+        className="h-8"
+      />
+      {props.fixedProject ? null : (
+        <Select value={projectId} onValueChange={setProjectId}>
+          <SelectTrigger size="sm" className="h-8 w-full text-xs" aria-label="Project">
+            <SelectValue placeholder="Project" />
+          </SelectTrigger>
+          <SelectContent>
+            {props.liveProjects.map((p) => (
+              <SelectItem key={p.id} value={p.id}>
+                {p.code} · {p.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+      <div className="flex gap-2">
+        <Button size="sm" className="h-7 flex-1" onClick={submit} disabled={!text.trim()}>
+          Add task
+        </Button>
+        <Button size="sm" variant="ghost" className="h-7" onClick={props.onClose}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Card
+// ---------------------------------------------------------------------------
+
+function DraggableCard(props: { task: Task; project?: GanttProjectDTO; today: Ymd; showProject: boolean; onOpen: () => void; onComplete: () => void }) {
+  const { listeners, setNodeRef, isDragging } = useDraggable({ id: props.task.id });
+  return (
+    <div ref={setNodeRef} {...listeners} className={cn("outline-none", isDragging && "opacity-30")}>
+      <Card {...props} />
+    </div>
+  );
+}
+
+function Card({
+  task: t,
+  project,
+  today,
+  showProject,
+  onOpen,
+  onComplete,
+  overlay,
+}: {
+  task: Task;
+  project?: GanttProjectDTO;
+  today: Ymd;
+  showProject: boolean;
+  onOpen?: () => void;
+  onComplete?: () => void;
+  overlay?: boolean;
+}) {
+  const done = isTaskDone(t.status);
+  const late = isOverdue(t, today);
+  const style = TASK_TYPE_STYLE[t.taskType];
+  return (
+    <article
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && onOpen) {
+          e.preventDefault();
+          onOpen();
+        }
+      }}
+      tabIndex={overlay ? -1 : 0}
+      aria-label={t.item}
+      className={cn(
+        "group relative cursor-pointer overflow-hidden rounded-lg border bg-card p-3 text-card-foreground shadow-xs transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+        overlay && "rotate-2 shadow-lg",
+      )}
+    >
+      {style ? <span className={cn("absolute inset-x-0 top-0 h-1", style.bar)} aria-hidden /> : null}
+      {t.taskType ? (
+        <span className={cn("mb-1.5 inline-block rounded px-1.5 py-0.5 text-[11px] font-medium", style?.chip ?? "bg-muted")}>{t.taskType}</span>
+      ) : null}
+      <div className="flex items-start gap-2">
+        <button
+          type="button"
+          aria-label={done ? `Mark "${t.item}" not complete` : `Complete "${t.item}"`}
+          title={done ? "Mark not complete" : "Complete"}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onComplete?.();
+          }}
+          className="mt-0.5 shrink-0 rounded-full text-muted-foreground hover:text-[var(--state-d-solid)]"
+        >
+          {done ? <CheckCircle2 className="size-4 text-[var(--state-d-solid)]" /> : <Circle className="size-4" />}
+        </button>
+        <span className={cn("min-w-0 flex-1 text-sm leading-snug break-words", done && "text-muted-foreground line-through")}>{t.item}</span>
+      </div>
+      {t.percent > 0 && !done ? (
+        <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted" title={`${t.percent} % done`}>
+          <div className="h-full bg-[var(--state-ip-solid)]" style={{ width: `${t.percent}%` }} />
+        </div>
+      ) : null}
+      <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+        {t.target ? (
+          <span
+            className={cn("inline-flex items-center gap-1 rounded px-1", late && "bg-[var(--state-b-solid)] font-medium text-white")}
+            title={late ? `Late: due ${formatYmd(t.target)}` : `Due ${formatYmd(t.target)}`}
+          >
+            <Calendar className="size-3" aria-hidden />
+            {dueText(t.target, today)}
+          </span>
+        ) : null}
+        {t.status === "ON_HOLD" || t.status === "IN_PROGRESS" ? (
+          <span className={cn("inline-flex items-center gap-1", `state-${TASK_STATUS_TONE[t.status]}`)} title={TASK_STATUS_LABELS[t.status]}>
+            <span className="size-2 rounded-full" style={{ background: "var(--s-solid)" }} aria-hidden />
+            {TASK_STATUS_LABELS[t.status]}
+          </span>
+        ) : null}
+        {t.note || t.progress ? <FileText className="size-3.5" aria-label="Has notes" /> : null}
+        {showProject && project ? (
+          <span className="truncate" title={`${project.code} · ${project.name}`}>
+            {project.code}
+          </span>
+        ) : null}
+        <span
+          className={cn(
+            "ml-auto inline-flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold",
+            t.actionBy ? "bg-primary/10 text-primary" : "border border-dashed text-muted-foreground",
+          )}
+          title={t.actionBy || "Unassigned"}
+        >
+          {t.actionBy ? initials(t.actionBy) : ""}
+        </span>
+      </div>
+    </article>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Details
+// ---------------------------------------------------------------------------
+
+function TextBox({
+  label,
+  value,
+  multiline,
+  max,
+  placeholder,
+  onCommit,
+  className,
+}: {
+  label: string;
+  value: string;
+  multiline?: boolean;
+  max: number;
+  placeholder?: string;
+  onCommit: (v: string) => void;
+  className?: string;
+}) {
+  const [text, setText] = useState(value);
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!focused.current) setText(value);
+  }, [value]);
+  const commit = () => {
+    if (text.trim() !== value.trim()) onCommit(text);
+  };
+  const common = {
+    value: text,
+    "aria-label": label,
+    placeholder,
+    maxLength: max,
+    onFocus: () => {
+      focused.current = true;
+    },
+    onBlur: () => {
+      focused.current = false;
+      commit();
+    },
+  };
+  return multiline ? (
+    <Textarea {...common} onChange={(e) => setText(e.target.value)} className={cn("min-h-20 text-sm", className)} />
+  ) : (
+    <Input
+      {...common}
+      onChange={(e) => setText(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          (e.target as HTMLInputElement).blur();
+        }
+      }}
+      className={className}
+    />
+  );
+}
+
+function Label({ children }: { children: React.ReactNode }) {
+  return <div className="mb-1 text-xs text-muted-foreground">{children}</div>;
+}
+
+function TaskDialog(props: {
+  task: Task | undefined;
+  project?: GanttProjectDTO;
+  today: Ymd;
+  people: string[];
+  onClose: () => void;
+  onChange: (patch: Record<string, unknown>) => void;
+  onDelete: () => void;
+}) {
+  const t = props.task;
+  const set = props.onChange;
+  return (
+    <Dialog open={Boolean(t)} onOpenChange={(o) => (!o ? props.onClose() : undefined)}>
+      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-xl">
+        {t ? (
+          <>
+            <DialogHeader>
+              <DialogTitle className="sr-only">{t.item}</DialogTitle>
+              <DialogDescription>{props.project ? `${props.project.code} · ${props.project.name}` : "Task"}</DialogDescription>
+            </DialogHeader>
+            <TextBox label="Task name" value={t.item} max={TASK_LIMITS.item} onCommit={(v) => set({ item: v })} className="h-10 text-base font-semibold" />
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>Task type</Label>
+                <div className="flex flex-wrap gap-1.5">
+                  {TASK_TYPES.map((tt) => (
+                    <button
+                      key={tt}
+                      type="button"
+                      aria-pressed={t.taskType === tt}
+                      onClick={() => set({ taskType: t.taskType === tt ? "" : tt })}
+                      className={cn(
+                        "rounded px-2 py-1 text-xs font-medium ring-offset-background transition",
+                        TASK_TYPE_STYLE[tt].chip,
+                        t.taskType === tt ? "ring-2 ring-foreground/60 ring-offset-1" : "opacity-60 hover:opacity-100",
+                      )}
+                    >
+                      {tt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <Label>Assigned to</Label>
+                <SuggestInput value={t.actionBy} suggestions={props.people} autoFocus={false} label="Assigned to" placeholder="Who does it" onCommit={(v) => set({ actionBy: v })} />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <Label>Progress</Label>
+                <Select value={t.status} onValueChange={(v) => set({ status: v as TaskStatus })}>
+                  <SelectTrigger size="sm" className="h-8 w-full" aria-label="Progress">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {TASK_STATUSES.map((s) => (
+                      <SelectItem key={s} value={s}>
+                        <span className={cn("size-2 rounded-full", `state-${TASK_STATUS_TONE[s]}`)} style={{ background: "var(--s-solid)" }} aria-hidden />
+                        {TASK_STATUS_LABELS[s]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <DateField label="Start date" value={t.start ?? undefined} today={props.today} onCommit={(d) => set({ start: d ?? null })} placeholder="e.g. today" />
+              <DateField label="Due date" value={t.target ?? undefined} today={props.today} onCommit={(d) => set({ target: d ?? null })} placeholder="e.g. +1w, 30/12" />
+            </div>
+
+            <div>
+              <Label>Percent done: {t.percent} %</Label>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={10}
+                defaultValue={t.percent}
+                key={`${t.id}:${t.percent}`}
+                aria-label="Percent done"
+                onPointerUp={(e) => set({ percent: Number((e.target as HTMLInputElement).value) })}
+                onKeyUp={(e) => set({ percent: Number((e.target as HTMLInputElement).value) })}
+                className="w-full accent-[var(--state-ip-solid)]"
+              />
+            </div>
+
+            <div>
+              <Label>Notes</Label>
+              <TextBox label="Notes" value={t.note} multiline max={TASK_LIMITS.note} onCommit={(v) => set({ note: v })} placeholder="Add a note" />
+            </div>
+            <div>
+              <Label>Latest progress</Label>
+              <TextBox label="Latest progress" value={t.progress} multiline max={TASK_LIMITS.progress} onCommit={(v) => set({ progress: v })} placeholder="What happened, next steps…" />
+            </div>
+
+            <div className="flex items-center justify-between border-t pt-3 text-xs text-muted-foreground">
+              <span>Added {formatYmd(t.dateAdded)}{t.closeDate ? ` · completed ${formatYmd(t.closeDate)}` : ""}</span>
+              <Button size="sm" variant="ghost" className="text-muted-foreground hover:text-destructive" onClick={props.onDelete}>
+                <Trash2 aria-hidden /> Delete
+              </Button>
+            </div>
+          </>
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}

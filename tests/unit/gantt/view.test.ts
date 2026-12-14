@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildView, DRAFT_KEY, type Draft, type Row, type ViewFilters } from "@/components/gantt/model";
-import { DEFAULT_PREFS, DEFAULT_TASKS_PREFS, parsePrefs, serializePrefs } from "@/components/gantt/prefs";
+import { DEFAULT_PREFS, parsePrefs, serializePrefs } from "@/components/gantt/prefs";
 import type { GanttProjectDTO } from "@/server/queries";
 import type { Task } from "@/domain/types";
 
@@ -171,33 +171,22 @@ describe("Gantt view settings", () => {
   });
 });
 
-describe("Tasks page", () => {
+describe("Task type filter and column settings", () => {
   const mixed: Task[] = [
     task("t1", "P1", { item: "Chase drawings", issueType: "Task", taskType: "Follow up" }),
-    task("t2", "P1", { item: "Book freight", issueType: "task", taskType: "Action" }),
+    task("t2", "P1", { item: "Book freight", issueType: "Task", taskType: "Action" }),
     task("r1", "P1", { item: "Lead time risk", issueType: "Risk" }),
-    task("ev", "P3", { item: "Customer visit", issueType: "Event" }),
   ];
-  const tv = (f: Partial<ViewFilters> = {}) =>
-    buildView({ tasks: mixed, projects, filters: filters({ issueType: "Task", ...f }), collapsed: new Set(), today: TODAY });
-
-  it("shows only the tasks of issue type Task, and keeps the projects so a first task can be added", () => {
-    const v = tv();
-    expect(keys(v.rows)).toEqual(["p:P1", "t1", "t2", "add:P1", "p:P3", "add:P3"]);
-    expect(v.counts).toMatchObject({ tasks: 2, shown: 2 });
-  });
+  const tv = (f: Partial<ViewFilters> = {}) => buildView({ tasks: mixed, projects, filters: filters(f), collapsed: new Set(), today: TODAY });
 
   it("filters by Task type", () => {
     expect(keys(tv({ taskTypes: ["action"] }).rows)).toEqual(["p:P1", "t2", "add:P1"]);
-    expect(keys(tv({ taskTypes: [""] }).rows)).toEqual([]);
+    expect(keys(tv({ taskTypes: [""] }).rows)).toEqual(["p:P1", "r1", "add:P1"]);
   });
 
-  it("has its own default columns and remembers which columns it has seen", () => {
-    expect(DEFAULT_TASKS_PREFS.hidden).toContain("issueType");
-    expect(DEFAULT_TASKS_PREFS.hidden).not.toContain("taskType");
-    const saved = serializePrefs({ ...DEFAULT_TASKS_PREFS, hidden: [] });
-    expect(parsePrefs(saved, DEFAULT_TASKS_PREFS).hidden).toEqual([]);
-    expect(parsePrefs(JSON.stringify({ hidden: [] }), DEFAULT_TASKS_PREFS).hidden).toEqual(["baselineRevision", "version"]);
+  it("remembers which columns it has seen", () => {
+    const saved = serializePrefs({ ...DEFAULT_PREFS, hidden: [] });
+    expect(parsePrefs(saved).hidden).toEqual([]);
+    expect(parsePrefs(JSON.stringify({ hidden: [] })).hidden).toEqual(["taskType"]);
   });
 });
-

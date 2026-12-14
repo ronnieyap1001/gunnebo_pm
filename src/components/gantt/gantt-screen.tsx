@@ -39,7 +39,6 @@ import {
   moveUpPlacement,
   outdentPlacement,
   PX_PER_DAY,
-  TASK_ISSUE_TYPE,
   TASK_STATUS_LABELS,
   TASK_STATUS_TONE,
   TASK_TYPES,
@@ -84,7 +83,7 @@ import type { Move } from "./editors";
 import { GanttGrid, type Active, type Editing } from "./grid";
 import { OVERSCAN, ROW_H } from "./layout";
 import { buildView, DRAFT_KEY, projectRowKey, type Draft, type Row, type ViewFilters } from "./model";
-import { DEFAULT_PREFS, DEFAULT_TASKS_PREFS, GANTT_PREFS_KEY, GRID_MIN, TASKS_PREFS_KEY, useGanttPrefs, type GanttPrefs } from "./prefs";
+import { DEFAULT_PREFS, GRID_MIN, useGanttPrefs, type GanttPrefs } from "./prefs";
 import { createGanttStore } from "./store";
 import { TaskPanel } from "./task-panel";
 import { GanttTimeline, type DatePatch } from "./timeline";
@@ -129,22 +128,8 @@ function Chip({ on, onClick, children, title }: { on: boolean; onClick: () => vo
   );
 }
 
-export type GanttMode = "gantt" | "tasks";
-
-export function GanttScreen({
-  data,
-  displayName,
-  focusProjectId,
-  mode = "gantt",
-}: {
-  data: GanttData;
-  displayName: string;
-  focusProjectId: string | null;
-  /** "tasks": the Tasks page, only the tasks of issue type Task, with their Task type. */
-  mode?: GanttMode;
-}) {
-  const tasksMode = mode === "tasks";
-  const defaults = tasksMode ? DEFAULT_TASKS_PREFS : DEFAULT_PREFS;
+export function GanttScreen({ data, displayName, focusProjectId }: { data: GanttData; displayName: string; focusProjectId: string | null }) {
+  const defaults = DEFAULT_PREFS;
   const router = useRouter();
   const [store] = useState(() => createGanttStore(data.tasks, data.readAt));
   const tasks = useStore(store, (s) => s.tasks);
@@ -159,7 +144,7 @@ export function GanttScreen({
   todayRef.current = meta.today;
   const [api] = useState(() => createGanttApi({ store, today: () => todayRef.current }));
   const saving = useSyncExternalStore(api.subscribePending, api.pending, () => 0);
-  const [prefs, setPrefs, ready] = useGanttPrefs(tasksMode ? TASKS_PREFS_KEY : GANTT_PREFS_KEY, defaults);
+  const [prefs, setPrefs, ready] = useGanttPrefs();
   const [focusIds, setFocusIds] = useState<string[] | null>(() =>
     focusProjectId && data.projects.some((p) => p.id === focusProjectId) ? [focusProjectId] : null,
   );
@@ -205,7 +190,6 @@ export function GanttScreen({
       hideClosed: prefs.hideClosed,
       hideEmpty: prefs.hideEmpty,
       taskTypes: prefs.taskTypes,
-      issueType: tasksMode ? TASK_ISSUE_TYPE : undefined,
     }),
     [
       search,
@@ -218,7 +202,6 @@ export function GanttScreen({
       prefs.hideClosed,
       prefs.hideEmpty,
       prefs.taskTypes,
-      tasksMode,
     ],
   );
   // Tasks added or changed since the filters last changed stay on screen even if they no longer match.
@@ -556,7 +539,6 @@ export function GanttScreen({
       return;
     }
     const fields: Record<string, unknown> = { item };
-    if (tasksMode) fields.issueType = TASK_ISSUE_TYPE;
     if (d.start) fields.start = d.start;
     if (d.target) fields.target = d.target;
     const id = api.createTask({ projectId: d.projectId, parentId: d.parentId, afterId: d.afterId, fields });
@@ -918,12 +900,8 @@ export function GanttScreen({
 
   const header = (
     <PageHeader
-      title={tasksMode ? "Tasks" : "Gantt"}
-      description={
-        tasksMode
-          ? "Every task (issue type Task) of every project: follow ups, actions and info. Type in the sheet, drag bars to reschedule."
-          : "All projects on one schedule. Type in the sheet, drag bars to reschedule, + adds a task under a bar."
-      }
+      title="Gantt"
+      description="All projects on one schedule. Type in the sheet, drag bars to reschedule, + adds a task under a bar."
       actions={
         <>
           <span className="text-xs text-muted-foreground" aria-live="polite">
@@ -1036,14 +1014,12 @@ export function GanttScreen({
             </Chip>
           ))}
         </div>
-        {tasksMode ? (
-          <MultiFilter
+        <MultiFilter
             label="Task type"
             options={taskTypeOptions}
             selected={prefs.taskTypes.map((t) => (t === "" ? NO_TYPE : t))}
             onChange={(ids) => update({ taskTypes: ids.map((id) => (id === NO_TYPE ? "" : id)) })}
           />
-        ) : null}
         <MultiFilter label="Status" options={statusOptions} selected={prefs.statuses} onChange={(ids) => update({ statuses: ids as GanttPrefs["statuses"] })} />
         <MultiFilter
           label="Action by"
