@@ -453,6 +453,10 @@ function taskInput(projectId: string, over: Partial<TaskInput> = {}): TaskInput 
     actionBy: "PE team",
     percent: 0,
     status: "OPEN",
+    taskType: "",
+    note: "",
+    baselineRevision: "",
+    version: "",
     closingNote: "",
     closeDate: null,
     dateAdded: "2026-12-07",
@@ -478,6 +482,10 @@ describe("tasks", () => {
         item: "Customer review",
         issueType: "Long lead, customer", // commas are refused by the service; the repo still never sends one to Notion
         progress: "Sent rev B\nWaiting for comments",
+        taskType: "Follow up",
+        note: "Ask for the stamped copy",
+        baselineRevision: "Rev B",
+        version: "v2",
         percent: 37,
         status: "IN_PROGRESS",
         start: null,
@@ -488,6 +496,7 @@ describe("tasks", () => {
     expect(child).toMatchObject({ parentId: parent.id, percent: 37, status: "IN_PROGRESS", start: null, target: "2026-12-24", wbs: "1.1" });
     expect(child.issueType).toBe("Long lead · customer");
     expect(child.progress).toBe("Sent rev B\nWaiting for comments");
+    expect(child).toMatchObject({ taskType: "Follow up", note: "Ask for the stamped copy", baselineRevision: "Rev B", version: "v2" });
 
     const page = await notion.pages.retrieve({ page_id: child.id });
     if (!isFullPage(page)) throw new Error("no page");
@@ -498,6 +507,8 @@ describe("tasks", () => {
     expect(start.type === "date" && start.date).toBeNull();
     expect(wbs.type === "rich_text" && wbs.rich_text[0]?.plain_text).toBe("1.1");
     expect(par.type === "rich_text" && par.rich_text[0]?.plain_text).toBe(parent.id);
+    const tt = page.properties["Task type"];
+    expect(tt.type === "select" && tt.select?.name).toBe("Follow up");
 
     const closed = await repo.tasks.update(child.id, {
       status: "CLOSED",

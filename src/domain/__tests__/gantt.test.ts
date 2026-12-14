@@ -28,6 +28,8 @@ import {
   weekdayOf,
   workingDays,
   type TaskFields,
+  issueTypeSuggestions,
+  DEFAULT_ISSUE_TYPES,
 } from "@/domain/gantt";
 import type { Task } from "@/domain/types";
 
@@ -49,6 +51,10 @@ function task(id: string, extra: Partial<Task> = {}): Task {
     actionBy: "",
     percent: 0,
     status: "OPEN",
+    taskType: "",
+    note: "",
+    baselineRevision: "",
+    version: "",
     closingNote: "",
     closeDate: null,
     dateAdded: TODAY,
@@ -436,3 +442,33 @@ describe("taskFieldsOf / newTaskFields", () => {
     expect(taskFieldsOf(t)).toEqual({ ...f, actionBy: "Me" });
   });
 });
+
+describe("issue and task types", () => {
+  it("suggests the issue types without Action, with Info and Event, and Task last", () => {
+    expect(DEFAULT_ISSUE_TYPES).not.toContain("Action");
+    expect(issueTypeSuggestions(["action", "Punch item", "punch item", "Risk", "task", ""])).toEqual([
+      "Issue",
+      "Risk",
+      "Milestone",
+      "Change request",
+      "Decision",
+      "Info",
+      "Event",
+      "Punch item",
+      "Task",
+    ]);
+  });
+
+  it("checks the Task type, Note, Baseline revision and Version", () => {
+    expect(parseTaskPatch({ taskType: "follow-up" })).toEqual({ ok: true, value: { taskType: "Follow up" } });
+    expect(parseTaskPatch({ taskType: " ACTION " })).toEqual({ ok: true, value: { taskType: "Action" } });
+    expect(parseTaskPatch({ taskType: null })).toEqual({ ok: true, value: { taskType: "" } });
+    expect(parseTaskPatch({ taskType: "Risk" })).toEqual({ ok: false, error: "Task type must be Follow up, Action or Info." });
+    expect(parseTaskPatch({ note: " a\r\nb ", baselineRevision: " Rev  B ", version: "v2" })).toEqual({
+      ok: true,
+      value: { note: "a\nb", baselineRevision: "Rev B", version: "v2" },
+    });
+    expect(parseTaskPatch({ version: "x".repeat(101) })).toEqual({ ok: false, error: "Version is too long (maximum 100 characters)." });
+  });
+});
+

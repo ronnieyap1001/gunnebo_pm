@@ -49,6 +49,13 @@ export interface ViewFilters {
   overdueOnly: boolean;
   hideClosed: boolean;
   hideEmpty: boolean;
+  /** Task types shown ([] = all; "" = no type). */
+  taskTypes?: readonly string[];
+  /**
+   * Only tasks of this issue type (the Tasks page: "Task"). Like "Hide closed", it keeps the projects on screen, so a
+   * task can be added to a project that has none yet.
+   */
+  issueType?: string;
 }
 
 export interface ViewModel {
@@ -72,7 +79,7 @@ export interface ViewModel {
 
 /** Filters that hide tasks AND the projects left without a matching task. ("Hide closed" keeps the projects.) */
 export function narrows(f: ViewFilters): boolean {
-  return f.search.trim() !== "" || f.statuses.length > 0 || f.people.length > 0 || f.overdueOnly;
+  return f.search.trim() !== "" || f.statuses.length > 0 || f.people.length > 0 || (f.taskTypes?.length ?? 0) > 0 || f.overdueOnly;
 }
 
 function projectMatchesText(p: GanttProjectDTO, q: string): boolean {
@@ -91,15 +98,19 @@ export function taskFilter(
   sticky: ReadonlySet<string>,
   projectsMatchingText: ReadonlySet<string>,
 ): ((t: Task) => boolean) | undefined {
-  if (!narrows(f) && !f.hideClosed) return undefined;
+  if (!narrows(f) && !f.hideClosed && !f.issueType) return undefined;
   const q = f.search.trim();
   const statuses = new Set(f.statuses);
   const people = new Set(f.people);
+  const types = new Set((f.taskTypes ?? []).map((t) => t.toLowerCase()));
+  const issueType = f.issueType?.trim().toLowerCase();
   return (t) => {
     if (sticky.has(t.id)) return true;
     if (q && !projectsMatchingText.has(t.projectId) && !taskMatchesText(t, q)) return false;
     if (statuses.size && !statuses.has(t.status)) return false;
     if (people.size && !people.has(t.actionBy.trim().toLowerCase())) return false;
+    if (issueType && t.issueType.trim().toLowerCase() !== issueType) return false;
+    if (types.size && !types.has(t.taskType.trim().toLowerCase())) return false;
     if (f.overdueOnly && !isOverdue(t, today)) return false;
     if (f.hideClosed && isTaskDone(t.status)) return false;
     return true;
@@ -206,12 +217,14 @@ export function buildView(input: {
   // Counted over the projects in scope, so "3 of 22 tasks", the overdue count and the timeline's span don't shift
   // while you search or filter.
   const dates: Ymd[] = [];
+  const onlyType = f.issueType?.trim().toLowerCase();
   let total = 0;
   let overdue = 0;
   for (const p of scope) {
     const pt = forest.get(p.id);
     if (!pt) continue;
     for (const n of pt.byId.values()) {
+      if (onlyType && n.task.issueType.trim().toLowerCase() !== onlyType) continue;
       total++;
       if (isOverdue(n.task, today)) overdue++;
       const s = taskShape(n.task);

@@ -9,7 +9,7 @@ import { PROJECT_STATUS_LABEL } from "@/domain/types";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ExternalLink, ListPlus, Loader2, Plus, Trash2 } from "lucide-react";
-import { isOverdue, projectRollupKey, TASK_LIMITS, TASK_STATUS_LABELS, TASK_STATUS_TONE, type Rollup } from "@/domain/gantt";
+import { isOverdue, isTaskIssueType, projectRollupKey, TASK_LIMITS, TASK_STATUS_LABELS, TASK_STATUS_TONE, TASK_TYPES, type Rollup } from "@/domain/gantt";
 import { formatYmd } from "@/domain/dates";
 import { TASK_STATUSES, type Task, type TaskStatus, type Ymd } from "@/domain/types";
 import type { GanttProjectDTO, HistoryItemDTO } from "@/server/queries";
@@ -30,6 +30,7 @@ import { SuggestInput } from "./editors";
 import type { Row, ViewModel } from "./model";
 
 const PROJECT_STATUS_LABELS = PROJECT_STATUS_LABEL;
+const NO_TASK_TYPE = "~none";
 
 export interface TaskPanelProps {
   open: boolean;
@@ -272,10 +273,34 @@ function TaskForm({
             suggestions={props.issueTypes}
             autoFocus={false}
             label="Issue type"
-            placeholder="Action, Issue, Risk…"
+            placeholder="Task, Issue, Risk…"
+            pinLast={isTaskIssueType}
+            max={30}
             onCommit={(v) => set({ issueType: v })}
           />
         </Field>
+      </div>
+
+      <div className="grid grid-cols-3 gap-3">
+        <Field label="Task type">
+          <Select value={t.taskType || NO_TASK_TYPE} onValueChange={(v) => set({ taskType: v === NO_TASK_TYPE ? "" : v })}>
+            <SelectTrigger size="sm" className="h-8 w-full" aria-label="Task type">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NO_TASK_TYPE}>
+                <span className="text-muted-foreground">(none)</span>
+              </SelectItem>
+              {TASK_TYPES.map((tt) => (
+                <SelectItem key={tt} value={tt}>
+                  {tt}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+        <TextField label="Baseline revision" value={t.baselineRevision} maxLength={TASK_LIMITS.baselineRevision} onCommit={(v) => set({ baselineRevision: v })} placeholder="e.g. Rev B" />
+        <TextField label="Version" value={t.version} maxLength={TASK_LIMITS.version} onCommit={(v) => set({ version: v })} placeholder="e.g. v2" />
       </div>
 
       <Field label="Percent complete" hint={summary ? `Rolled up from its subtasks: ${rollup?.percent ?? 0} %` : undefined}>
@@ -308,6 +333,7 @@ function TaskForm({
       </div>
 
       <TextField label="Progress" value={t.progress} multiline maxLength={TASK_LIMITS.progress} onCommit={(v) => set({ progress: v })} placeholder="Latest progress, next steps…" />
+      <TextField label="Note" value={t.note} multiline maxLength={TASK_LIMITS.note} onCommit={(v) => set({ note: v })} placeholder="Remarks" />
       <TextField label="Closing note" value={t.closingNote} multiline maxLength={TASK_LIMITS.closingNote} onCommit={(v) => set({ closingNote: v })} placeholder="How it was closed" />
 
       <div className="border-t pt-3">

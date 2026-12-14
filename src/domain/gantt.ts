@@ -33,8 +33,49 @@ export const TASK_STATUS_TONE: Readonly<Record<TaskStatus, "ns" | "ip" | "w" | "
   CANCELLED: "na",
 };
 
-/** Suggested issue types (the field is free text; types already used are suggested too). */
-export const DEFAULT_ISSUE_TYPES: readonly string[] = ["Action", "Task", "Issue", "Risk", "Milestone", "Change request", "Decision"];
+/** The issue type of the to-dos listed on the Tasks page. Shown last in the Issue type list, below a divider. */
+export const TASK_ISSUE_TYPE = "Task";
+
+/**
+ * Suggested issue types (the field is free text; types already used are suggested too). "Task" comes last: the
+ * Issue type list shows it below a divider, apart from the other types.
+ */
+export const DEFAULT_ISSUE_TYPES: readonly string[] = ["Issue", "Risk", "Milestone", "Change request", "Decision", "Info", "Event", TASK_ISSUE_TYPE];
+
+/** Issue types no longer suggested, even while old tasks still use them ("Action" is now a Task type). */
+export const RETIRED_ISSUE_TYPES: readonly string[] = ["Action"];
+
+/**
+ * The Issue type suggestions: the defaults, then the other types in use (A–Z, first spelling kept, retired ones
+ * left out), with "Task" always last.
+ */
+export function issueTypeSuggestions(inUse: readonly string[]): string[] {
+  const known = new Set(DEFAULT_ISSUE_TYPES.map((t) => t.toLowerCase()));
+  const retired = new Set(RETIRED_ISSUE_TYPES.map((t) => t.toLowerCase()));
+  const extra = new Map<string, string>();
+  for (const raw of inUse) {
+    const v = raw.trim();
+    const k = v.toLowerCase();
+    if (v && !known.has(k) && !retired.has(k) && !extra.has(k)) extra.set(k, v);
+  }
+  const others = DEFAULT_ISSUE_TYPES.filter((t) => !isTaskIssueType(t));
+  const sorted = [...extra.values()].sort((a, b) => a.localeCompare(b, "en-GB", { sensitivity: "base" }));
+  return [...others, ...sorted, TASK_ISSUE_TYPE];
+}
+
+export function isTaskIssueType(issueType: string): boolean {
+  return issueType.trim().toLowerCase() === TASK_ISSUE_TYPE.toLowerCase();
+}
+
+/** The kinds of task on the Tasks page. */
+export const TASK_TYPES = ["Follow up", "Action", "Info"] as const;
+export type TaskType = (typeof TASK_TYPES)[number];
+
+/** The task type with this text (letter case and "follow-up" / "followup" ignored), or null. */
+export function canonicalTaskType(s: string): TaskType | null {
+  const k = s.trim().toLowerCase().replace(/[\s_-]+/g, "");
+  return TASK_TYPES.find((t) => t.toLowerCase().replace(/\s+/g, "") === k) ?? null;
+}
 
 /** An issue type that always draws a diamond. */
 export const MILESTONE_ISSUE_TYPE = "Milestone";
@@ -43,8 +84,11 @@ export const TASK_LIMITS = {
   item: 500,
   issueType: 100,
   actionBy: 200,
+  baselineRevision: 100,
+  version: 100,
   progress: 20_000,
   closingNote: 20_000,
+  note: 20_000,
 } as const;
 
 /** Deepest outline level a task can be indented to (WBS 1.1.1.1.1.1.1.1). */
@@ -53,13 +97,28 @@ export const MAX_TASK_DEPTH = 7;
 /** The fields a person edits. Everything else (outline, timestamps, archive) is kept by the app. */
 export type TaskFields = Pick<
   Task,
-  "item" | "issueType" | "progress" | "start" | "target" | "actionBy" | "percent" | "status" | "closingNote" | "closeDate" | "dateAdded"
+  | "item"
+  | "issueType"
+  | "taskType"
+  | "progress"
+  | "start"
+  | "target"
+  | "actionBy"
+  | "percent"
+  | "status"
+  | "closingNote"
+  | "note"
+  | "baselineRevision"
+  | "version"
+  | "closeDate"
+  | "dateAdded"
 >;
 export type TaskPatch = Partial<TaskFields>;
 
 /** Field order of the classic task sheet (also the order of History details and the Excel export). */
 export const TASK_FIELD_KEYS: readonly (keyof TaskFields)[] = [
   "issueType",
+  "taskType",
   "item",
   "progress",
   "start",
@@ -68,6 +127,9 @@ export const TASK_FIELD_KEYS: readonly (keyof TaskFields)[] = [
   "percent",
   "status",
   "closingNote",
+  "note",
+  "baselineRevision",
+  "version",
   "closeDate",
   "dateAdded",
 ];
@@ -75,6 +137,7 @@ export const TASK_FIELD_KEYS: readonly (keyof TaskFields)[] = [
 export const TASK_FIELD_LABELS: Readonly<Record<keyof TaskFields, string>> = {
   item: "Item",
   issueType: "Issue type",
+  taskType: "Task type",
   progress: "Progress",
   start: "Start",
   target: "Target date",
@@ -82,6 +145,9 @@ export const TASK_FIELD_LABELS: Readonly<Record<keyof TaskFields, string>> = {
   percent: "Percent",
   status: "Status",
   closingNote: "Closing note",
+  note: "Note",
+  baselineRevision: "Baseline revision",
+  version: "Version",
   closeDate: "Close date",
   dateAdded: "Date added",
 };
@@ -108,6 +174,7 @@ export function newTaskFields(today: Ymd, item = ""): TaskFields {
   return {
     item,
     issueType: "",
+    taskType: "",
     progress: "",
     start: today,
     target: null,
@@ -115,6 +182,9 @@ export function newTaskFields(today: Ymd, item = ""): TaskFields {
     percent: 0,
     status: "OPEN",
     closingNote: "",
+    note: "",
+    baselineRevision: "",
+    version: "",
     closeDate: null,
     dateAdded: today,
   };
@@ -124,6 +194,7 @@ export function taskFieldsOf(t: Task): TaskFields {
   return {
     item: t.item,
     issueType: t.issueType,
+    taskType: t.taskType ?? "",
     progress: t.progress,
     start: t.start,
     target: t.target,
@@ -131,6 +202,9 @@ export function taskFieldsOf(t: Task): TaskFields {
     percent: t.percent,
     status: t.status,
     closingNote: t.closingNote,
+    note: t.note ?? "",
+    baselineRevision: t.baselineRevision ?? "",
+    version: t.version ?? "",
     closeDate: t.closeDate,
     dateAdded: t.dateAdded,
   };
@@ -182,6 +256,20 @@ export function parseTaskPatch(input: unknown): Parsed<TaskPatch> {
         out.item = s;
         break;
       }
+      case "taskType": {
+        const s = oneLine(raw ?? "");
+        if (s === null) return fail("Task type must be text.");
+        if (!s) {
+          out.taskType = "";
+          break;
+        }
+        const t = canonicalTaskType(s);
+        if (!t) return fail(`Task type must be ${TASK_TYPES.join(", ").replace(/, ([^,]*)$/, " or $1")}.`);
+        out.taskType = t;
+        break;
+      }
+      case "baselineRevision":
+      case "version":
       case "issueType":
       case "actionBy": {
         const s = oneLine(raw ?? "");
@@ -194,7 +282,8 @@ export function parseTaskPatch(input: unknown): Parsed<TaskPatch> {
         break;
       }
       case "progress":
-      case "closingNote": {
+      case "closingNote":
+      case "note": {
         const s = multiLine(raw ?? "");
         const label = TASK_FIELD_LABELS[key];
         if (s === null) return fail(`${label} must be text.`);
@@ -589,7 +678,7 @@ export function visibleRows(input: {
 export function taskMatchesText(t: Task, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  return [t.item, t.issueType, t.actionBy, t.progress, t.closingNote].some((s) => s.toLowerCase().includes(q));
+  return [t.item, t.issueType, t.taskType ?? "", t.actionBy, t.progress, t.closingNote, t.note ?? "", t.baselineRevision ?? "", t.version ?? ""].some((s) => s.toLowerCase().includes(q));
 }
 
 // ---------------------------------------------------------------------------

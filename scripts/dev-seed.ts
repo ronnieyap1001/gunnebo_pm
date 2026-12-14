@@ -149,6 +149,9 @@ const DEMO: DemoProject[] = [
 interface DemoTask {
   item: string;
   type?: string;
+  /** Task type (issue type Task): Follow up, Action or Info. */
+  kind?: string;
+  note?: string;
   by?: string;
   start?: string;
   target?: string;
@@ -164,8 +167,8 @@ const DEMO_TASKS: Record<string, DemoTask[]> = {
     {
       item: "Engineering",
       children: [
-        { item: "BOM release", type: "Action", by: "PE team", start: "2026-11-23", target: "2026-12-11", percent: 60, progress: "PE promised the BOM by end of next week." },
-        { item: "Customer drawings approval", type: "Action", by: "Alex Tan", start: "2026-11-30", target: "2026-12-16", percent: 40 },
+        { item: "BOM release", type: "Task", kind: "Action", by: "PE team", start: "2026-11-23", target: "2026-12-11", percent: 60, progress: "PE promised the BOM by end of next week." },
+        { item: "Customer drawings approval", type: "Task", kind: "Follow up", note: "Chase Alex if no answer by Friday.", by: "Alex Tan", start: "2026-11-30", target: "2026-12-16", percent: 40 },
         { item: "Passport reader alternatives", type: "Risk", by: "Marco", start: "2026-12-01", target: "2026-12-18", percent: 30, status: "ON_HOLD", progress: "Supplier confirms a 14-week lead time. Waiting for two other quotes." },
       ],
     },
@@ -179,7 +182,7 @@ const DEMO_TASKS: Record<string, DemoTask[]> = {
     {
       item: "Commercial",
       children: [
-        { item: "Pre-delivery invoice", type: "Action", by: "Finance", start: "2026-11-25", target: "2026-12-04" },
+        { item: "Pre-delivery invoice", type: "Task", kind: "Action", by: "Finance", start: "2026-11-25", target: "2026-12-04" },
         { item: "CR-02: one extra lane", type: "Change request", by: "Alex Tan", start: "2026-11-16", target: "2026-11-27", status: "CLOSED", closing: "Approved by SITA, PO amended." },
       ],
     },
@@ -189,8 +192,8 @@ const DEMO_TASKS: Record<string, DemoTask[]> = {
     {
       item: "Shipment",
       children: [
-        { item: "Freight booking", type: "Action", by: "Logistics", start: "2026-12-07", target: "2026-12-16" },
-        { item: "Final packing list", type: "Action", by: "Logistics", start: "2026-12-07", target: "2026-12-10", percent: 20 },
+        { item: "Freight booking", type: "Task", kind: "Action", by: "Logistics", start: "2026-12-07", target: "2026-12-16" },
+        { item: "Final packing list", type: "Task", kind: "Action", by: "Logistics", start: "2026-12-07", target: "2026-12-10", percent: 20 },
         { item: "Ex-works", type: "Milestone", target: "2026-12-20" },
       ],
     },
@@ -236,6 +239,8 @@ async function main() {
       const fields = {
         item: t.item,
         issueType: t.type ?? "",
+        taskType: t.kind ?? "",
+        note: t.note ?? "",
         actionBy: t.by ?? "",
         start: t.start ?? null,
         target: t.target ?? null,

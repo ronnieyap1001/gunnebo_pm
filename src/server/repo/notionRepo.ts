@@ -947,6 +947,7 @@ export function createNotionRepo(notion: NotionLike, registry: RegistryHandle | 
       order: r.num("order") ?? 0,
       item: r.text("item"),
       issueType: r.select("issueType") ?? "",
+      taskType: r.select("taskType") ?? "",
       progress: r.text("progress"),
       start: r.day("start"),
       target: r.day("target"),
@@ -955,6 +956,9 @@ export function createNotionRepo(notion: NotionLike, registry: RegistryHandle | 
       percent: pct === null || !Number.isFinite(pct) ? 0 : Math.min(100, Math.max(0, Math.round(pct * 100))),
       status: fromLabel(TASK_STATUS_NOTION_LABELS, r.select("status")) ?? "OPEN",
       closingNote: r.text("closingNote"),
+      note: r.text("note"),
+      baselineRevision: r.text("baselineRevision"),
+      version: r.text("version"),
       closeDate: r.day("closeDate"),
       dateAdded: r.day("dateAdded") ?? r.created.slice(0, 10),
       lastModified: r.instant("lastModified") ?? r.edited,
@@ -977,6 +981,10 @@ export function createNotionRepo(notion: NotionLike, registry: RegistryHandle | 
       await ensureOptions(e, "issueType", [t.issueType]);
       w.select("issueType", t.issueType);
     }
+    if (has(t, "taskType")) {
+      if (t.taskType) await ensureOptions(e, "taskType", [t.taskType]);
+      w.select("taskType", t.taskType);
+    }
     if (has(t, "progress")) w.text("progress", t.progress, "The progress");
     if (has(t, "start")) w.instant("start", ymd(t.start));
     if (has(t, "target")) w.instant("target", ymd(t.target));
@@ -984,6 +992,9 @@ export function createNotionRepo(notion: NotionLike, registry: RegistryHandle | 
     if (has(t, "percent")) w.num("percent", t.percent === undefined ? null : Math.round(t.percent) / 100);
     if (has(t, "status") && t.status) w.select("status", TASK_STATUS_NOTION_LABELS[t.status]);
     if (has(t, "closingNote")) w.text("closingNote", t.closingNote, "The closing note");
+    if (has(t, "note")) w.text("note", t.note, "The note");
+    if (has(t, "baselineRevision")) w.text("baselineRevision", t.baselineRevision, "Baseline revision");
+    if (has(t, "version")) w.text("version", t.version, "Version");
     if (has(t, "closeDate")) w.instant("closeDate", ymd(t.closeDate));
     if (has(t, "dateAdded")) w.instant("dateAdded", ymd(t.dateAdded));
     if (has(t, "lastModified")) w.instant("lastModified", t.lastModified);

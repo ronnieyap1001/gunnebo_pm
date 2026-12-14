@@ -252,7 +252,7 @@ export interface UpdateTaskInput {
   patch: unknown;
 }
 
-const LONG_TEXT: ReadonlySet<keyof TaskFields> = new Set(["progress", "closingNote"]);
+const LONG_TEXT: ReadonlySet<keyof TaskFields> = new Set(["progress", "closingNote", "note"]);
 
 function changeText(key: keyof TaskFields, before: TaskFields, after: TaskFields): string {
   const label = TASK_FIELD_LABELS[key];
