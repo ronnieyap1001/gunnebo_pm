@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Kbd } from "./kbd";
 
 const SHORTCUTS: [string[], string][] = [
+  [["V"], "Switch between the flowchart and the List view"],
   [["N"], "New milestone (in the middle of the screen)"],
   [["L"], "Auto-layout menu"],
   [["F"], "Fit the whole chart"],
