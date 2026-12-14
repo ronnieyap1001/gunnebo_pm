@@ -164,3 +164,6 @@ export function initials(name: string): string {
   if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
   return (words[0][0] + words[1][0]).toUpperCase();
 }
+
+/** Shown on the start, due date and percent of a task with subtasks (rolled up from them, as on the Gantt). */
+export const ROLLED_UP_HINT = "Calculated from subtasks";

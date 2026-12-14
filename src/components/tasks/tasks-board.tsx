@@ -13,7 +13,7 @@ import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, use
 import { toast } from "sonner";
 import { Calendar, CheckCircle2, ChevronDown, ChevronRight, Circle, FileText, Kanban, List, Loader2, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { formatYmd } from "@/domain/dates";
-import { isOverdue, isTaskDone, TASK_ISSUE_TYPE, TASK_LIMITS, TASK_STATUS_LABELS, TASK_STATUS_TONE, TASK_TYPES } from "@/domain/gantt";
+import { buildTaskForest, isOverdue, isTaskDone, rollupForest, TASK_ISSUE_TYPE, TASK_LIMITS, TASK_STATUS_LABELS, TASK_STATUS_TONE, TASK_TYPES } from "@/domain/gantt";
 import { TASK_STATUSES, type Task, type TaskStatus, type Ymd } from "@/domain/types";
 import type { GanttData, GanttProjectDTO } from "@/server/queries";
 import { cn } from "@/lib/utils";
@@ -38,6 +38,7 @@ import {
   GROUP_BYS,
   initials,
   NO_FILTERS,
+  ROLLED_UP_HINT,
   type BoardColumn,
   type BoardFilters,
   type GroupBy,
@@ -45,6 +46,7 @@ import {
 import { TaskList } from "./list-view";
 
 const PREFS_KEY = "gpm.tasks.board.v1";
+
 const STALE_MS = 60_000;
 const NONE = "~none";
 
@@ -179,7 +181,19 @@ export function TasksBoard({ data, initialView = "list" }: { data: GanttData; in
     },
   });
 
-  const taskList = useMemo(() => Object.values(tasks), [tasks]);
+  // A task with subtasks (on the Gantt) shows its start, due date and percent as rolled up from them, read-only.
+  const { taskList, summaryIds } = useMemo(() => {
+    const all = Object.values(tasks);
+    const rollups = rollupForest(buildTaskForest(all));
+    const ids = new Set<string>();
+    const list = all.map((t) => {
+      const r = rollups.get(t.id);
+      if (!r) return t;
+      ids.add(t.id);
+      return { ...t, start: r.start, target: r.target, percent: r.percent };
+    });
+    return { taskList: list, summaryIds: ids as ReadonlySet<string> };
+  }, [tasks]);
   const filters = useMemo(() => ({ ...prefs.filters, search }), [prefs.filters, search]);
   const shown = useMemo(() => boardTasks(taskList, meta.projects, filters, meta.today), [taskList, meta.projects, filters, meta.today]);
   const allTasks = useMemo(() => boardTasks(taskList, meta.projects, NO_FILTERS, meta.today), [taskList, meta.projects, meta.today]);
@@ -197,7 +211,7 @@ export function TasksBoard({ data, initialView = "list" }: { data: GanttData; in
   const liveProjects = useMemo(() => meta.projects.filter((p) => p.status === "ACTIVE" || p.status === "ON_HOLD"), [meta.projects]);
   const late = useMemo(() => allTasks.filter((t) => isOverdue(t, meta.today)).length, [allTasks, meta.today]);
 
-  const openTask = openId ? tasks[openId] : undefined;
+  const openTask = openId ? taskList.find((t) => t.id === openId) : undefined;
   const dragTask = dragId ? tasks[dragId] : undefined;
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
@@ -394,6 +408,7 @@ export function TasksBoard({ data, initialView = "list" }: { data: GanttData; in
           onAdd={addTask}
           onChange={(id, patch) => api.updateTask(id, patch)}
           onOpen={setOpenId}
+          summaryIds={summaryIds}
         />
       ) : (
         <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragId(null)}>
@@ -433,6 +448,7 @@ export function TasksBoard({ data, initialView = "list" }: { data: GanttData; in
         project={openTask ? projectById.get(openTask.projectId) : undefined}
         today={meta.today}
         people={people}
+        summary={openTask ? summaryIds.has(openTask.id) : false}
         onClose={() => setOpenId(null)}
         onChange={(patch) => openTask && api.updateTask(openTask.id, patch)}
         onDelete={() => {
@@ -782,6 +798,8 @@ function TaskDialog(props: {
   project?: GanttProjectDTO;
   today: Ymd;
   people: string[];
+  /** Has subtasks: start, due date and percent come from them. */
+  summary: boolean;
   onClose: () => void;
   onChange: (patch: Record<string, unknown>) => void;
   onDelete: () => void;
@@ -843,9 +861,10 @@ function TaskDialog(props: {
                   </SelectContent>
                 </Select>
               </div>
-              <DateField label="Start date" value={t.start ?? undefined} today={props.today} onCommit={(d) => set({ start: d ?? null })} placeholder="e.g. today" />
-              <DateField label="Due date" value={t.target ?? undefined} today={props.today} onCommit={(d) => set({ target: d ?? null })} placeholder="e.g. +1w, 30/12" />
+              <DateField label="Start date" value={t.start ?? undefined} today={props.today} disabled={props.summary} onCommit={(d) => set({ start: d ?? null })} placeholder="e.g. today" />
+              <DateField label="Due date" value={t.target ?? undefined} today={props.today} disabled={props.summary} onCommit={(d) => set({ target: d ?? null })} placeholder="e.g. +1w, 30/12" />
             </div>
+            {props.summary ? <p className="-mt-2 text-xs text-muted-foreground">{ROLLED_UP_HINT}: change the subtasks on the Gantt to move these.</p> : null}
 
             <div>
               <Label>Percent done: {t.percent} %</Label>
@@ -857,6 +876,8 @@ function TaskDialog(props: {
                 defaultValue={t.percent}
                 key={`${t.id}:${t.percent}`}
                 aria-label="Percent done"
+                disabled={props.summary}
+                title={props.summary ? ROLLED_UP_HINT : undefined}
                 onPointerUp={(e) => set({ percent: Number((e.target as HTMLInputElement).value) })}
                 onKeyUp={(e) => set({ percent: Number((e.target as HTMLInputElement).value) })}
                 className="w-full accent-[var(--state-ip-solid)]"

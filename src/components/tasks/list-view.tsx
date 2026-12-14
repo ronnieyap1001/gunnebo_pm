@@ -18,7 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { COLUMN_BY_KEY, type ColKey } from "@/components/gantt/columns";
 import { CellEditor } from "@/components/gantt/editors";
-import { initials, STATUS_COLUMNS, type BoardColumn, type GroupBy } from "./board-model";
+import { initials, ROLLED_UP_HINT, STATUS_COLUMNS, type BoardColumn, type GroupBy } from "./board-model";
 
 /** Colours of groups that have none of their own (projects, people), in turn. */
 const GROUP_COLORS = ["#2563eb", "#9333ea", "#059669", "#d97706", "#db2777", "#0891b2", "#65a30d", "#dc2626"];
@@ -32,6 +32,8 @@ const STATUS_COLOR_VAR: Readonly<Record<TaskStatus, string>> = {
 };
 
 type CellKey = "item" | "actionBy" | "target" | "start" | "percent" | "note";
+/** Cells of a task with subtasks that come from the subtasks (as on the Gantt). */
+const ROLLED_UP: ReadonlySet<CellKey> = new Set<CellKey>(["start", "target", "percent"]);
 
 /** The table's columns after the task name. */
 const COLS: readonly { key: string; label: string; width: number; align?: "center" | "right" }[] = [
@@ -72,6 +74,8 @@ export interface TaskListProps {
   onAdd: (col: BoardColumn, item: string, projectId: string) => string | null;
   onChange: (taskId: string, patch: Record<string, unknown>) => void;
   onOpen: (taskId: string) => void;
+  /** Tasks with subtasks: their start, due date and percent are rolled up, not typed. */
+  summaryIds: ReadonlySet<string>;
 }
 
 export function TaskList(props: TaskListProps) {
@@ -172,6 +176,7 @@ function TaskRow(
   const late = isOverdue(t, props.today);
   const project = props.projectById.get(t.projectId);
   const isEditing = (k: CellKey) => props.editing?.id === t.id && props.editing.key === k;
+  const summary = props.summaryIds.has(t.id);
   const commit = (k: CellKey, value: unknown) => {
     props.setEditing(null);
     const cur = (t as unknown as Record<string, unknown>)[k];
@@ -180,7 +185,12 @@ function TaskRow(
   };
 
   /** A cell edited in place with the Gantt's cell editors. */
-  const editable = (k: CellKey, content: React.ReactNode, opts: { className?: string; suggestions?: readonly string[] } = {}) => (
+  const editable = (k: CellKey, content: React.ReactNode, opts: { className?: string; suggestions?: readonly string[] } = {}) =>
+    summary && ROLLED_UP.has(k) ? (
+      <div role="cell" aria-readonly title={ROLLED_UP_HINT} className="flex h-full min-w-0 cursor-default items-center border-l bg-muted/30 px-2 font-medium">
+        {content}
+      </div>
+    ) : (
     <div
       role="cell"
       tabIndex={0}
@@ -210,7 +220,7 @@ function TaskRow(
         content
       )}
     </div>
-  );
+    );
 
   return (
     <div role="row" aria-label={t.item} className="group grid h-9 items-stretch border-b bg-background last:border-b-0" style={{ gridTemplateColumns: TEMPLATE }}>
