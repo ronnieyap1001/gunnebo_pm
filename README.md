@@ -121,12 +121,14 @@ Tasks live in the Notion database **Tasks**; every change is recorded in History
 ## Tasks
 
 **Tasks** in the sidebar (or **G** then **K**) lists every task (issue type **Task**) of every project. It has two
-views, switched at the top: **List** (the default) and **Board**.
+views, switched at the top: **Grid** (the default) and **Board**.
 
-**List** works like Monday.com: a table per group (by project unless you change **Group by**), each with a coloured
-edge. Click a group's name to fold it. Click any cell to change it in place (Enter saves, Esc cancels); Status and
-Task type are coloured pills that open a short menu. The circle completes a task, **Open** (on hover) shows all of
-it, and the **+ Add task** row at the bottom of each group adds one.
+**Grid** works like Microsoft Planner's grid: one plain, numbered table of every task in the order it was added, with
+Task name, Start, Finish (the day it was completed), Bucket (the project), Priority, Task type, Assigned to and Due.
+Click a cell to change it in place (Enter saves, Esc cancels); Priority (Urgent, Important, Medium, Low; unset counts
+as Medium) and Task type open a short menu. The circle completes a task (it stays in the list, struck through),
+**Open** (on hover) shows all of it, and **Add new task** at the bottom adds one. For a task with subtasks, Start and
+Due come from the subtasks, as on the Gantt, and can't be typed.
 
 **Board** works like Microsoft Planner: one card per task, in columns. **Group by** switches the columns between
 Progress (Not started, In progress, On hold, Completed), Task type (**Follow up**, **Action**, **Info**), Assigned to

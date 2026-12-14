@@ -364,6 +364,8 @@ export interface Task {
   issueType: string;
   /** TASK TYPE of a task (issue type "Task"): "Follow up", "Action" or "Info". "" = none. */
   taskType: string;
+  /** PRIORITY, as in Microsoft Planner: "Urgent", "Important", "Medium" or "Low". "" = not set (shown as Medium). */
+  priority: string;
   /** PROGRESS: the latest progress remarks. */
   progress: string;
   /** Planned start: the Gantt bar starts here. */

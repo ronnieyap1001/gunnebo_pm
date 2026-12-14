@@ -77,6 +77,22 @@ export function canonicalTaskType(s: string): TaskType | null {
   return TASK_TYPES.find((t) => t.toLowerCase().replace(/\s+/g, "") === k) ?? null;
 }
 
+/** Task priorities, highest first (as in Microsoft Planner). An unset priority counts as Medium. */
+export const PRIORITIES = ["Urgent", "Important", "Medium", "Low"] as const;
+export type Priority = (typeof PRIORITIES)[number];
+export const DEFAULT_PRIORITY: Priority = "Medium";
+
+/** The priority with this text (letter case ignored), or null. */
+export function canonicalPriority(s: string): Priority | null {
+  const k = s.trim().toLowerCase();
+  return PRIORITIES.find((p) => p.toLowerCase() === k) ?? null;
+}
+
+/** The priority a task shows: its own, or Medium when none is set. */
+export function effectivePriority(p: string | undefined): Priority {
+  return canonicalPriority(p ?? "") ?? DEFAULT_PRIORITY;
+}
+
 /** An issue type that always draws a diamond. */
 export const MILESTONE_ISSUE_TYPE = "Milestone";
 
@@ -100,6 +116,7 @@ export type TaskFields = Pick<
   | "item"
   | "issueType"
   | "taskType"
+  | "priority"
   | "progress"
   | "start"
   | "target"
@@ -119,6 +136,7 @@ export type TaskPatch = Partial<TaskFields>;
 export const TASK_FIELD_KEYS: readonly (keyof TaskFields)[] = [
   "issueType",
   "taskType",
+  "priority",
   "item",
   "progress",
   "start",
@@ -138,6 +156,7 @@ export const TASK_FIELD_LABELS: Readonly<Record<keyof TaskFields, string>> = {
   item: "Item",
   issueType: "Issue type",
   taskType: "Task type",
+  priority: "Priority",
   progress: "Progress",
   start: "Start",
   target: "Target date",
@@ -175,6 +194,7 @@ export function newTaskFields(today: Ymd, item = ""): TaskFields {
     item,
     issueType: "",
     taskType: "",
+    priority: "",
     progress: "",
     start: today,
     target: null,
@@ -195,6 +215,7 @@ export function taskFieldsOf(t: Task): TaskFields {
     item: t.item,
     issueType: t.issueType,
     taskType: t.taskType ?? "",
+    priority: t.priority ?? "",
     progress: t.progress,
     start: t.start,
     target: t.target,
@@ -266,6 +287,18 @@ export function parseTaskPatch(input: unknown): Parsed<TaskPatch> {
         const t = canonicalTaskType(s);
         if (!t) return fail(`Task type must be ${TASK_TYPES.join(", ").replace(/, ([^,]*)$/, " or $1")}.`);
         out.taskType = t;
+        break;
+      }
+      case "priority": {
+        const s = oneLine(raw ?? "");
+        if (s === null) return fail("Priority must be text.");
+        if (!s) {
+          out.priority = "";
+          break;
+        }
+        const p = canonicalPriority(s);
+        if (!p) return fail(`Priority must be ${PRIORITIES.join(", ").replace(/, ([^,]*)$/, " or $1")}.`);
+        out.priority = p;
         break;
       }
       case "baselineRevision":
