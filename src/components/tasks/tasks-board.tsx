@@ -1,7 +1,8 @@
 "use client";
 
 /**
- * Tasks: a Microsoft Planner style board of the tasks (issue type Task) of every project. Columns are the progress
+ * Tasks: the tasks (issue type Task) of every project, as a List (Monday.com style, the default: see list-view.tsx) or as a
+ * Board (Microsoft Planner style). On the board, columns are the progress
  * (Not started, In progress, On hold, Completed), the task type, the person or the project; drag a card to another
  * column to change it, tick its circle to complete it, click it for the details. Tasks are the same rows as on the
  * Gantt (Notion database Tasks), so a change here shows there too.
@@ -10,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useStore } from "zustand";
 import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { toast } from "sonner";
-import { Calendar, CheckCircle2, ChevronDown, ChevronRight, Circle, FileText, Loader2, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { Calendar, CheckCircle2, ChevronDown, ChevronRight, Circle, FileText, Kanban, List, Loader2, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { formatYmd } from "@/domain/dates";
 import { isOverdue, isTaskDone, TASK_ISSUE_TYPE, TASK_LIMITS, TASK_STATUS_LABELS, TASK_STATUS_TONE, TASK_TYPES } from "@/domain/gantt";
 import { TASK_STATUSES, type Task, type TaskStatus, type Ymd } from "@/domain/types";
@@ -41,6 +42,7 @@ import {
   type BoardFilters,
   type GroupBy,
 } from "./board-model";
+import { TaskList } from "./list-view";
 
 const PREFS_KEY = "gpm.tasks.board.v1";
 const STALE_MS = 60_000;
@@ -53,8 +55,15 @@ export const TASK_TYPE_STYLE: Readonly<Record<string, { chip: string; bar: strin
   Info: { chip: "bg-zinc-200 text-zinc-800 dark:bg-zinc-700 dark:text-zinc-100", bar: "bg-zinc-400" },
 };
 
+export type TasksView = "list" | "board";
+
 interface BoardPrefs {
+  /** Board columns. */
   groupBy: GroupBy;
+  /** List groups. */
+  listGroupBy: GroupBy;
+  /** Collapsed list groups. */
+  collapsed: string[];
   filters: BoardFilters;
   /** Columns whose completed tasks are shown. */
   openDone: string[];
@@ -62,7 +71,14 @@ interface BoardPrefs {
   lastProject: string | null;
 }
 
-const DEFAULT_BOARD_PREFS: BoardPrefs = { groupBy: "status", filters: NO_FILTERS, openDone: [], lastProject: null };
+const DEFAULT_BOARD_PREFS: BoardPrefs = {
+  groupBy: "status",
+  listGroupBy: "project",
+  collapsed: [],
+  filters: NO_FILTERS,
+  openDone: [],
+  lastProject: null,
+};
 
 function readPrefs(): BoardPrefs {
   try {
@@ -73,6 +89,8 @@ function readPrefs(): BoardPrefs {
     const f = (v.filters ?? {}) as Partial<BoardFilters>;
     return {
       groupBy: (GROUP_BYS as readonly unknown[]).includes(v.groupBy) ? (v.groupBy as GroupBy) : "status",
+      listGroupBy: (GROUP_BYS as readonly unknown[]).includes(v.listGroupBy) ? (v.listGroupBy as GroupBy) : "project",
+      collapsed: strings(v.collapsed),
       filters: {
         search: "",
         projects: strings(f.projects),
@@ -93,7 +111,8 @@ function dueText(ymd: Ymd, today: Ymd): string {
   return formatYmd(ymd).replace(/ \d{4}$/, ymd.slice(0, 4) === today.slice(0, 4) ? "" : ` ${ymd.slice(0, 4)}`);
 }
 
-export function TasksBoard({ data }: { data: GanttData }) {
+export function TasksBoard({ data, initialView = "list" }: { data: GanttData; initialView?: TasksView }) {
+  const [view, setView] = useState<TasksView>(initialView);
   const [store] = useState(() => createGanttStore(data.tasks, data.readAt));
   const tasks = useStore(store, (s) => s.tasks);
   const [meta, setMeta] = useState(() => ({ projects: data.projects, people: data.people, today: data.today }));
@@ -164,7 +183,8 @@ export function TasksBoard({ data }: { data: GanttData }) {
   const filters = useMemo(() => ({ ...prefs.filters, search }), [prefs.filters, search]);
   const shown = useMemo(() => boardTasks(taskList, meta.projects, filters, meta.today), [taskList, meta.projects, filters, meta.today]);
   const allTasks = useMemo(() => boardTasks(taskList, meta.projects, NO_FILTERS, meta.today), [taskList, meta.projects, meta.today]);
-  const columns = useMemo(() => buildColumns(shown, prefs.groupBy, meta.projects), [shown, prefs.groupBy, meta.projects]);
+  const groupBy = view === "list" ? prefs.listGroupBy : prefs.groupBy;
+  const columns = useMemo(() => buildColumns(shown, groupBy, meta.projects), [shown, groupBy, meta.projects]);
   const projectById = useMemo(() => new Map(meta.projects.map((p) => [p.id, p])), [meta.projects]);
   const people = useMemo(() => {
     const m = new Map<string, string>();
@@ -214,11 +234,50 @@ export function TasksBoard({ data }: { data: GanttData }) {
   const filtered =
     search.trim() !== "" || prefs.filters.projects.length > 0 || prefs.filters.taskTypes.length > 0 || prefs.filters.people.length > 0 || prefs.filters.lateOnly;
 
+  function switchView(v: TasksView) {
+    setView(v);
+    const url = new URL(window.location.href);
+    if (v === "board") url.searchParams.set("view", "board");
+    else url.searchParams.delete("view");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search);
+  }
+
+  const toggleIn = (list: readonly string[], key: string) => (list.includes(key) ? list.filter((k) => k !== key) : [...list, key]);
+
   return (
     <main className="flex h-svh min-h-0 flex-col">
       <PageHeader
         title="Tasks"
-        description="Follow ups, actions and info of every project. Drag a card to another column, tick the circle to complete it, click it for details."
+        tabs={
+          <div role="tablist" aria-label="View" className="inline-flex shrink-0 rounded-md border p-0.5">
+            {(
+              [
+                ["list", "List", List],
+                ["board", "Board", Kanban],
+              ] as const
+            ).map(([v, label, Icon]) => (
+              <button
+                key={v}
+                type="button"
+                role="tab"
+                aria-selected={view === v}
+                onClick={() => switchView(v)}
+                className={cn(
+                  "inline-flex h-6 items-center gap-1 rounded px-2 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                  view === v ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Icon className="size-3.5" aria-hidden />
+                {label}
+              </button>
+            ))}
+          </div>
+        }
+        description={
+          view === "list"
+            ? "Follow ups, actions and info of every project. Click a cell to change it, a status to pick another; Open shows the whole task."
+            : "Follow ups, actions and info of every project. Drag a card to another column, tick the circle to complete it, click it for details."
+        }
         actions={
           <>
             <span className="text-xs text-muted-foreground" aria-live="polite">
@@ -300,7 +359,7 @@ export function TasksBoard({ data }: { data: GanttData }) {
             {filtered ? ` of ${allTasks.length}` : ""} {allTasks.length === 1 ? "task" : "tasks"}
           </span>
           <span>Group by</span>
-          <Select value={prefs.groupBy} onValueChange={(v) => update({ groupBy: v as GroupBy })}>
+          <Select value={groupBy} onValueChange={(v) => update(view === "list" ? { listGroupBy: v as GroupBy } : { groupBy: v as GroupBy })}>
             <SelectTrigger size="sm" className="h-7 w-36 text-xs" aria-label="Group by">
               <SelectValue />
             </SelectTrigger>
@@ -319,6 +378,23 @@ export function TasksBoard({ data }: { data: GanttData }) {
         <EmptyState className="flex-1" title="No projects yet">
           Tasks belong to a project. Create a project first, then add its tasks here.
         </EmptyState>
+      ) : view === "list" ? (
+        <TaskList
+          columns={columns}
+          groupBy={groupBy}
+          today={meta.today}
+          people={people}
+          projectById={projectById}
+          liveProjects={liveProjects}
+          defaultProject={prefs.filters.projects.length === 1 ? prefs.filters.projects[0] : prefs.lastProject}
+          collapsed={prefs.collapsed}
+          onToggleGroup={(key) => update({ collapsed: toggleIn(prefs.collapsed, key) })}
+          openDone={prefs.openDone}
+          onToggleDone={(key) => update({ openDone: toggleIn(prefs.openDone, key) })}
+          onAdd={addTask}
+          onChange={(id, patch) => api.updateTask(id, patch)}
+          onOpen={setOpenId}
+        />
       ) : (
         <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragId(null)}>
           <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto bg-muted/30 p-4" role="list" aria-label="Task board">
