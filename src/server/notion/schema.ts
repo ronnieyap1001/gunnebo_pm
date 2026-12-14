@@ -9,7 +9,7 @@ import type { PropertyConfig } from "./client";
  */
 
 /** Bump when databases or properties are added; Setup then adds what is missing. */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 /** Version written into the database description marker (`gunnebo-pm:<key>:v1`). */
 export const MARKER_VERSION = 1;
 
@@ -382,6 +382,17 @@ export const SCHEMA: Readonly<Record<DbKey, DbDef>> = {
         type: "select",
         hint: "Kind of task on the Tasks page (issue type Task).",
         options: TASK_TYPES.map((name) => ({ name, color: TASK_TYPE_COLORS[name] ?? "default" })),
+      },
+      priority: {
+        name: "Priority",
+        type: "select",
+        hint: "Urgent, Important, Medium or Low (empty counts as Medium).",
+        options: [
+          { name: "Urgent", color: "red" },
+          { name: "Important", color: "orange" },
+          { name: "Medium", color: "green" },
+          { name: "Low", color: "blue" },
+        ],
       },
       progress: { name: "Progress", type: "rich_text" },
       start: { name: "Start", type: "date" },

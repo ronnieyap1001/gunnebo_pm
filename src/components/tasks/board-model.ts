@@ -167,3 +167,23 @@ export function initials(name: string): string {
 
 /** Shown on the start, due date and percent of a task with subtasks (rolled up from them, as on the Gantt). */
 export const ROLLED_UP_HINT = "Calculated from subtasks";
+
+/** Colours of task types (chips on cards, labels in the Grid). */
+export const TASK_TYPE_STYLE: Readonly<Record<string, { chip: string; bar: string }>> = {
+  "Follow up": { chip: "bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100", bar: "bg-amber-400" },
+  Action: { chip: "bg-sky-100 text-sky-900 dark:bg-sky-900/50 dark:text-sky-100", bar: "bg-sky-500" },
+  Info: { chip: "bg-zinc-200 text-zinc-800 dark:bg-zinc-700 dark:text-zinc-100", bar: "bg-zinc-400" },
+};
+
+/** Planner's priority marks: a coloured dot (a bang for Urgent and Important). */
+export const PRIORITY_DOT: Readonly<Record<string, string>> = {
+  Urgent: "bg-red-600",
+  Important: "bg-orange-500",
+  Medium: "bg-green-600",
+  Low: "bg-sky-600",
+};
+
+/** Rows of the Grid view: every shown task in the order it was added (as Planner's grid), completed ones in place. */
+export function gridRows(tasks: readonly Task[]): Task[] {
+  return [...tasks].sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}

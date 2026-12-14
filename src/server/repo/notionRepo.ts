@@ -948,6 +948,7 @@ export function createNotionRepo(notion: NotionLike, registry: RegistryHandle | 
       item: r.text("item"),
       issueType: r.select("issueType") ?? "",
       taskType: r.select("taskType") ?? "",
+      priority: r.select("priority") ?? "",
       progress: r.text("progress"),
       start: r.day("start"),
       target: r.day("target"),
@@ -985,6 +986,7 @@ export function createNotionRepo(notion: NotionLike, registry: RegistryHandle | 
       if (t.taskType) await ensureOptions(e, "taskType", [t.taskType]);
       w.select("taskType", t.taskType);
     }
+    if (has(t, "priority")) w.select("priority", t.priority);
     if (has(t, "progress")) w.text("progress", t.progress, "The progress");
     if (has(t, "start")) w.instant("start", ymd(t.start));
     if (has(t, "target")) w.instant("target", ymd(t.target));

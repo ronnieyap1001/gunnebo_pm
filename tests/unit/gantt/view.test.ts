@@ -23,6 +23,7 @@ function task(id: string, projectId: string, extra: Partial<Task> = {}): Task {
     percent: 0,
     status: "OPEN",
     taskType: "",
+    priority: "",
     note: "",
     baselineRevision: "",
     version: "",

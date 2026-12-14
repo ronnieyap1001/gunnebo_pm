@@ -30,6 +30,7 @@ import {
   type TaskFields,
   issueTypeSuggestions,
   DEFAULT_ISSUE_TYPES,
+  effectivePriority,
 } from "@/domain/gantt";
 import type { Task } from "@/domain/types";
 
@@ -52,6 +53,7 @@ function task(id: string, extra: Partial<Task> = {}): Task {
     percent: 0,
     status: "OPEN",
     taskType: "",
+    priority: "",
     note: "",
     baselineRevision: "",
     version: "",
@@ -457,6 +459,13 @@ describe("issue and task types", () => {
       "Punch item",
       "Task",
     ]);
+  });
+
+  it("checks the Priority (empty counts as Medium)", () => {
+    expect(parseTaskPatch({ priority: " urgent " })).toEqual({ ok: true, value: { priority: "Urgent" } });
+    expect(parseTaskPatch({ priority: null })).toEqual({ ok: true, value: { priority: "" } });
+    expect(parseTaskPatch({ priority: "High" })).toEqual({ ok: false, error: "Priority must be Urgent, Important, Medium or Low." });
+    expect([effectivePriority(""), effectivePriority(undefined), effectivePriority("low")]).toEqual(["Medium", "Medium", "Low"]);
   });
 
   it("checks the Task type, Note, Baseline revision and Version", () => {
