@@ -344,6 +344,7 @@ function tooltip(t: Task, wbs: string, today: Ymd): string {
   lines.push(`${TASK_STATUS_LABELS[t.status]} · ${t.percent} %`);
   if (t.actionBy) lines.push(`Action by: ${t.actionBy}`);
   if (t.issueType) lines.push(`Issue type: ${t.issueType}`);
+  if (t.taskType) lines.push(`Task type: ${t.taskType}`);
   return lines.join("\n");
 }
 

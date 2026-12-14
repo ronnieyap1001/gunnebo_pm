@@ -1,6 +1,6 @@
 import "server-only";
 import type { EventSource, FieldType, NodeFlag, ProjectStatus, State, TaskStatus } from "@/domain/types";
-import { DEFAULT_ISSUE_TYPES } from "@/domain/gantt";
+import { DEFAULT_ISSUE_TYPES, TASK_TYPES } from "@/domain/gantt";
 import type { PropertyConfig } from "./client";
 
 /**
@@ -9,7 +9,7 @@ import type { PropertyConfig } from "./client";
  */
 
 /** Bump when databases or properties are added; Setup then adds what is missing. */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 /** Version written into the database description marker (`gunnebo-pm:<key>:v1`). */
 export const MARKER_VERSION = 1;
 
@@ -218,13 +218,20 @@ const stateOptions: SelectOptionDef[] = [
 
 /** Colours of the issue types offered by default (others are added as plain choices on first use). */
 const ISSUE_TYPE_COLORS: Readonly<Record<string, SelectColor>> = {
-  Action: "blue",
-  Task: "default",
+  Task: "blue",
   Issue: "red",
   Risk: "orange",
   Milestone: "purple",
   "Change request": "yellow",
   Decision: "green",
+  Info: "gray",
+  Event: "pink",
+};
+
+const TASK_TYPE_COLORS: Readonly<Record<string, SelectColor>> = {
+  "Follow up": "orange",
+  Action: "blue",
+  Info: "gray",
 };
 
 const JSON_HINT = "App data (JSON). Do not edit.";
@@ -370,6 +377,12 @@ export const SCHEMA: Readonly<Record<DbKey, DbDef>> = {
         type: "select",
         options: DEFAULT_ISSUE_TYPES.map((name) => ({ name, color: ISSUE_TYPE_COLORS[name] ?? "default" })),
       },
+      taskType: {
+        name: "Task type",
+        type: "select",
+        hint: "Kind of task on the Tasks page (issue type Task).",
+        options: TASK_TYPES.map((name) => ({ name, color: TASK_TYPE_COLORS[name] ?? "default" })),
+      },
       progress: { name: "Progress", type: "rich_text" },
       start: { name: "Start", type: "date" },
       target: { name: "Target date", type: "date" },
@@ -387,6 +400,9 @@ export const SCHEMA: Readonly<Record<DbKey, DbDef>> = {
         ],
       },
       closingNote: { name: "Closing note", type: "rich_text" },
+      note: { name: "Note", type: "rich_text" },
+      baselineRevision: { name: "Baseline revision", type: "rich_text" },
+      version: { name: "Version", type: "rich_text" },
       closeDate: { name: "Close date", type: "date" },
       dateAdded: { name: "Date added", type: "date" },
       lastModified: { name: "Last modified", type: "date", hint: "Last change made in the app." },

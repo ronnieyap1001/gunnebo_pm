@@ -30,6 +30,7 @@ export const SHORTCUT_SECTIONS: ShortcutSection[] = [
       { keys: [["G"], ["P"]], join: "then", what: "Go to Portfolio" },
       { keys: [["G"], ["R"]], join: "then", what: "Go to Projects" },
       { keys: [["G"], ["G"]], join: "then", what: "Go to the Gantt chart" },
+      { keys: [["G"], ["K"]], join: "then", what: "Go to Tasks" },
       { keys: [["G"], ["L"]], join: "then", what: "Go to Milestone Library" },
       { keys: [["G"], ["T"]], join: "then", what: "Go to Template Flow" },
       { keys: [["G"], ["A"]], join: "then", what: "Go to Archive" },
@@ -51,7 +52,7 @@ export const SHORTCUT_SECTIONS: ShortcutSection[] = [
   },
   {
     id: "gantt",
-    title: "Gantt",
+    title: "Gantt and Tasks",
     path: "/gantt",
     rows: [
       { keys: [["←"], ["↑"], ["↓"], ["→"]], what: "Move between cells" },
@@ -158,6 +159,7 @@ export function isCurrentSection(s: ShortcutSection, pathname: string): boolean 
   if (!s.path) return false;
   if (s.path === "/projects/") return /^\/projects\/[^/]+/.test(pathname);
   if (s.path === "/projects") return pathname === "/projects";
+  if (s.path === "/gantt" && pathname === "/tasks") return true;
   return pathname === s.path || pathname.startsWith(s.path + "/");
 }
 

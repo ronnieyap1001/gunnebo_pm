@@ -326,7 +326,7 @@ describe("getGanttData", () => {
     expect(g.projects.map((p) => p.code)).toEqual(["C0001", "C0002"]);
     expect(g.tasks.map((t) => t.item).sort()).toEqual(["One", "Three", "Two"]);
     expect(g.tasks[0]).not.toHaveProperty("createOp");
-    expect(g.issueTypes).toEqual(["Action", "Task", "Issue", "Risk", "Milestone", "Change request", "Decision", "Punch item"]);
+    expect(g.issueTypes).toEqual(["Issue", "Risk", "Milestone", "Change request", "Decision", "Info", "Event", "Punch item", "Task"]);
     expect(g.people).toEqual(["pe team", "Supplier"]);
     expect(g).toMatchObject({ today: TODAY, readAt: NOW });
 

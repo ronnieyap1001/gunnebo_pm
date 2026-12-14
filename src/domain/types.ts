@@ -360,8 +360,10 @@ export interface Task {
   order: number;
   /** ITEM: what has to be done. */
   item: string;
-  /** ISSUE TYPE, free text (Action, Issue, Risk, Milestone, …). "" = none. */
+  /** ISSUE TYPE, free text (Task, Issue, Risk, Milestone, Info, Event, …). "" = none. */
   issueType: string;
+  /** TASK TYPE of a task (issue type "Task"): "Follow up", "Action" or "Info". "" = none. */
+  taskType: string;
   /** PROGRESS: the latest progress remarks. */
   progress: string;
   /** Planned start: the Gantt bar starts here. */
@@ -374,6 +376,12 @@ export interface Task {
   percent: number;
   status: TaskStatus;
   closingNote: string;
+  /** NOTE: free remarks (separate from Progress and Closing note). */
+  note: string;
+  /** BASELINE REVISION: the schedule baseline this task belongs to (e.g. "Rev B"). */
+  baselineRevision: string;
+  /** VERSION of the task / deliverable (e.g. "v2"). */
+  version: string;
   closeDate: Ymd | null;
   /** DATE ADDED (the day the task was created, unless changed). */
   dateAdded: Ymd;

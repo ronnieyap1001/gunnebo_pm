@@ -33,13 +33,16 @@ import {
   GANTT_SCALE_LABELS,
   GANTT_SCALES,
   indentPlacement,
+  issueTypeSuggestions,
   isTaskDone,
   moveDownPlacement,
   moveUpPlacement,
   outdentPlacement,
   PX_PER_DAY,
+  TASK_ISSUE_TYPE,
   TASK_STATUS_LABELS,
   TASK_STATUS_TONE,
+  TASK_TYPES,
   taskShape,
   timelineRange,
   type GanttScale,
@@ -81,7 +84,7 @@ import type { Move } from "./editors";
 import { GanttGrid, type Active, type Editing } from "./grid";
 import { OVERSCAN, ROW_H } from "./layout";
 import { buildView, DRAFT_KEY, projectRowKey, type Draft, type Row, type ViewFilters } from "./model";
-import { DEFAULT_PREFS, GRID_MIN, useGanttPrefs, type GanttPrefs } from "./prefs";
+import { DEFAULT_PREFS, DEFAULT_TASKS_PREFS, GANTT_PREFS_KEY, GRID_MIN, TASKS_PREFS_KEY, useGanttPrefs, type GanttPrefs } from "./prefs";
 import { createGanttStore } from "./store";
 import { TaskPanel } from "./task-panel";
 import { GanttTimeline, type DatePatch } from "./timeline";
@@ -126,7 +129,22 @@ function Chip({ on, onClick, children, title }: { on: boolean; onClick: () => vo
   );
 }
 
-export function GanttScreen({ data, displayName, focusProjectId }: { data: GanttData; displayName: string; focusProjectId: string | null }) {
+export type GanttMode = "gantt" | "tasks";
+
+export function GanttScreen({
+  data,
+  displayName,
+  focusProjectId,
+  mode = "gantt",
+}: {
+  data: GanttData;
+  displayName: string;
+  focusProjectId: string | null;
+  /** "tasks": the Tasks page, only the tasks of issue type Task, with their Task type. */
+  mode?: GanttMode;
+}) {
+  const tasksMode = mode === "tasks";
+  const defaults = tasksMode ? DEFAULT_TASKS_PREFS : DEFAULT_PREFS;
   const router = useRouter();
   const [store] = useState(() => createGanttStore(data.tasks, data.readAt));
   const tasks = useStore(store, (s) => s.tasks);
@@ -141,7 +159,7 @@ export function GanttScreen({ data, displayName, focusProjectId }: { data: Gantt
   todayRef.current = meta.today;
   const [api] = useState(() => createGanttApi({ store, today: () => todayRef.current }));
   const saving = useSyncExternalStore(api.subscribePending, api.pending, () => 0);
-  const [prefs, setPrefs, ready] = useGanttPrefs();
+  const [prefs, setPrefs, ready] = useGanttPrefs(tasksMode ? TASKS_PREFS_KEY : GANTT_PREFS_KEY, defaults);
   const [focusIds, setFocusIds] = useState<string[] | null>(() =>
     focusProjectId && data.projects.some((p) => p.id === focusProjectId) ? [focusProjectId] : null,
   );
@@ -186,8 +204,22 @@ export function GanttScreen({ data, displayName, focusProjectId }: { data: Gantt
       overdueOnly: prefs.overdueOnly,
       hideClosed: prefs.hideClosed,
       hideEmpty: prefs.hideEmpty,
+      taskTypes: prefs.taskTypes,
+      issueType: tasksMode ? TASK_ISSUE_TYPE : undefined,
     }),
-    [search, prefs.statuses, prefs.people, focusIds, prefs.projects, prefs.projectStatuses, prefs.overdueOnly, prefs.hideClosed, prefs.hideEmpty],
+    [
+      search,
+      prefs.statuses,
+      prefs.people,
+      focusIds,
+      prefs.projects,
+      prefs.projectStatuses,
+      prefs.overdueOnly,
+      prefs.hideClosed,
+      prefs.hideEmpty,
+      prefs.taskTypes,
+      tasksMode,
+    ],
   );
   // Tasks added or changed since the filters last changed stay on screen even if they no longer match.
   const filterKey = JSON.stringify(filters);
@@ -205,7 +237,7 @@ export function GanttScreen({ data, displayName, focusProjectId }: { data: Gantt
     return buildView({ tasks: taskList, projects: meta.projects, filters, collapsed, today: meta.today, sticky: st, draft: d });
   }, [taskList, meta.projects, filters, collapsed, meta.today, sticky, draft]);
 
-  const issueTypes = useMemo(() => mergeNames(meta.issueTypes, taskList.map((t) => t.issueType)), [meta.issueTypes, taskList]);
+  const issueTypes = useMemo(() => issueTypeSuggestions([...meta.issueTypes, ...taskList.map((t) => t.issueType)]), [meta.issueTypes, taskList]);
   const people = useMemo(() => mergeNames(meta.people, taskList.map((t) => t.actionBy)).sort(byText), [meta.people, taskList]);
 
   const columns = useMemo(
@@ -524,6 +556,7 @@ export function GanttScreen({ data, displayName, focusProjectId }: { data: Gantt
       return;
     }
     const fields: Record<string, unknown> = { item };
+    if (tasksMode) fields.issueType = TASK_ISSUE_TYPE;
     if (d.start) fields.start = d.start;
     if (d.target) fields.target = d.target;
     const id = api.createTask({ projectId: d.projectId, parentId: d.parentId, afterId: d.afterId, fields });
@@ -667,7 +700,7 @@ export function GanttScreen({ data, displayName, focusProjectId }: { data: Gantt
       default:
         if (k.length === 1 && !mod && row?.kind === "task") {
           e.preventDefault();
-          if (COLUMN_BY_KEY[col].editor === "status") startEdit();
+          if (COLUMN_BY_KEY[col].editor === "status" || COLUMN_BY_KEY[col].editor === "choice") startEdit();
           else startEdit(k);
         }
     }
@@ -841,7 +874,10 @@ export function GanttScreen({ data, displayName, focusProjectId }: { data: Gantt
     prefs.overdueOnly ||
     prefs.hideClosed ||
     prefs.hideEmpty ||
-    prefs.projectStatuses.join() !== DEFAULT_PREFS.projectStatuses.join();
+    prefs.taskTypes.length > 0 ||
+    prefs.projectStatuses.join() !== defaults.projectStatuses.join();
+  const NO_TYPE = "~none";
+  const taskTypeOptions = [...TASK_TYPES.map((t) => ({ id: t.toLowerCase(), label: t })), { id: NO_TYPE, label: "(no type)" }];
 
   /** Forgets ?project= in the address bar without reloading the page. */
   function dropProjectParam() {
@@ -862,7 +898,8 @@ export function GanttScreen({ data, displayName, focusProjectId }: { data: Gantt
       overdueOnly: false,
       hideClosed: false,
       hideEmpty: false,
-      projectStatuses: DEFAULT_PREFS.projectStatuses,
+      taskTypes: [],
+      projectStatuses: defaults.projectStatuses,
     });
   }
 
@@ -881,8 +918,12 @@ export function GanttScreen({ data, displayName, focusProjectId }: { data: Gantt
 
   const header = (
     <PageHeader
-      title="Gantt"
-      description="All projects on one schedule. Type in the sheet, drag bars to reschedule, + adds a task under a bar."
+      title={tasksMode ? "Tasks" : "Gantt"}
+      description={
+        tasksMode
+          ? "Every task (issue type Task) of every project: follow ups, actions and info. Type in the sheet, drag bars to reschedule."
+          : "All projects on one schedule. Type in the sheet, drag bars to reschedule, + adds a task under a bar."
+      }
       actions={
         <>
           <span className="text-xs text-muted-foreground" aria-live="polite">
@@ -995,6 +1036,14 @@ export function GanttScreen({ data, displayName, focusProjectId }: { data: Gantt
             </Chip>
           ))}
         </div>
+        {tasksMode ? (
+          <MultiFilter
+            label="Task type"
+            options={taskTypeOptions}
+            selected={prefs.taskTypes.map((t) => (t === "" ? NO_TYPE : t))}
+            onChange={(ids) => update({ taskTypes: ids.map((id) => (id === NO_TYPE ? "" : id)) })}
+          />
+        ) : null}
         <MultiFilter label="Status" options={statusOptions} selected={prefs.statuses} onChange={(ids) => update({ statuses: ids as GanttPrefs["statuses"] })} />
         <MultiFilter
           label="Action by"
@@ -1043,7 +1092,7 @@ export function GanttScreen({ data, displayName, focusProjectId }: { data: Gantt
                   {c.label}
                 </DropdownMenuCheckboxItem>
               ))}
-              <DropdownMenuItem onSelect={() => update({ widths: {}, hidden: DEFAULT_PREFS.hidden, gridWidth: DEFAULT_PREFS.gridWidth })}>
+              <DropdownMenuItem onSelect={() => update({ widths: {}, hidden: defaults.hidden, gridWidth: defaults.gridWidth })}>
                 Reset columns
               </DropdownMenuItem>
               <DropdownMenuSeparator />

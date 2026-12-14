@@ -25,6 +25,7 @@ const GO_TO: Record<string, string> = {
   p: "/projects/portfolio",
   r: "/projects",
   g: "/gantt",
+  k: "/tasks",
   l: "/settings/library",
   t: "/template",
   a: "/archive",

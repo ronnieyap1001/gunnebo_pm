@@ -58,6 +58,8 @@ export function CellEditor(props: CellEditorProps) {
         <DateCellEditor {...props} />
       ) : col.editor === "status" ? (
         <StatusEditor {...props} />
+      ) : col.editor === "choice" ? (
+        <ChoiceEditor {...props} />
       ) : col.editor === "suggest" ? (
         <SuggestCellEditor {...props} />
       ) : (
@@ -147,6 +149,8 @@ export function SuggestInput({
   className,
   autoFocus = true,
   placeholder,
+  pinLast,
+  max,
 }: {
   value: string;
   seed?: string;
@@ -157,6 +161,10 @@ export function SuggestInput({
   className?: string;
   autoFocus?: boolean;
   placeholder?: string;
+  /** Suggestions listed last, below a divider. */
+  pinLast?: (s: string) => boolean;
+  /** How many suggestions are listed at most (default 8). */
+  max?: number;
 }) {
   const [text, setText] = useState(seed ?? value);
   const [open, setOpen] = useState(autoFocus);
@@ -164,7 +172,13 @@ export function SuggestInput({
   const listId = useId();
   const ref = useRef<HTMLInputElement>(null);
   const done = useRef(false);
-  const list = useMemo(() => filterSuggestions(suggestions, text), [suggestions, text]);
+  const { list, divider } = useMemo(() => {
+    const found = filterSuggestions(suggestions, text, max);
+    if (!pinLast) return { list: found, divider: -1 };
+    const top = found.filter((s) => !pinLast(s));
+    const bottom = found.filter((s) => pinLast(s));
+    return { list: [...top, ...bottom], divider: top.length && bottom.length ? top.length : -1 };
+  }, [suggestions, text, max, pinLast]);
 
   useEffect(() => {
     if (!autoFocus) return;
@@ -259,9 +273,10 @@ export function SuggestInput({
           id={listId}
           role="listbox"
           aria-label={`${label} suggestions`}
-          className="absolute top-full left-0 z-30 mt-0.5 max-h-56 min-w-full overflow-y-auto rounded-md border bg-popover py-1 text-[13px] text-popover-foreground shadow-md"
+          className="absolute top-full left-0 z-30 mt-0.5 max-h-80 min-w-full overflow-y-auto rounded-md border bg-popover py-1 text-[13px] text-popover-foreground shadow-md"
         >
-          {list.map((s, i) => (
+          {list.map((s, i) => [
+            i === divider ? <li key="~divider" role="separator" aria-hidden className="my-1 h-px bg-border" /> : null,
             <li
               key={s}
               id={`${listId}-${i}`}
@@ -281,8 +296,8 @@ export function SuggestInput({
               className={cn("cursor-pointer truncate px-2 py-1", i === hi && "bg-accent text-accent-foreground")}
             >
               {s}
-            </li>
-          ))}
+            </li>,
+          ])}
         </ul>
       ) : null}
     </div>
@@ -299,6 +314,8 @@ function SuggestCellEditor(props: CellEditorProps) {
       onCancel={props.onCancel}
       label={props.col.label}
       className="h-full w-full"
+      pinLast={props.col.pinLast}
+      max={props.col.maxSuggestions}
     />
   );
 }
@@ -494,6 +511,71 @@ function StatusEditor(props: CellEditorProps) {
           <span className={cn("size-2 rounded-full", `state-${TASK_STATUS_TONE[s]}`)} style={{ background: "var(--s-solid)" }} aria-hidden />
           {TASK_STATUS_LABELS[s]}
           <span className="ml-auto text-[10px] text-muted-foreground uppercase">{Object.keys(STATUS_KEYS).find((k) => STATUS_KEYS[k] === s)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A short fixed list (Task type): arrows and Enter, a click, or the first letter of a choice. */
+function ChoiceEditor(props: CellEditorProps) {
+  const choices = props.col.choices ?? [];
+  const current = choices.findIndex((c) => c.value === String(props.value ?? ""));
+  const [hi, setHi] = useState(current >= 0 ? current : 0);
+  const once = useOnce();
+  const ref = useRef<HTMLUListElement>(null);
+  const id = useId();
+  useEffect(() => ref.current?.focus(), []);
+  return (
+    <ul
+      ref={ref}
+      role="listbox"
+      tabIndex={-1}
+      aria-label={props.col.label}
+      aria-activedescendant={`${id}-${hi}`}
+      onBlur={() => once(() => props.onCancel(false))}
+      onKeyDown={(e) => {
+        const k = e.key.toLowerCase();
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          setHi((h) => Math.min(choices.length - 1, h + 1));
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          setHi((h) => Math.max(0, h - 1));
+        } else if (e.key === "Enter" || e.key === "Tab" || e.key === " ") {
+          e.preventDefault();
+          if (choices[hi]) once(() => props.onCommit(choices[hi].value, e.key === " " ? null : moveOf(e), true));
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          once(() => props.onCancel(true));
+        } else if (e.key === "Backspace" || e.key === "Delete") {
+          e.preventDefault();
+          once(() => props.onCommit("", null, true));
+        } else if (k.length === 1) {
+          const c = choices.find((x) => x.value && x.value.toLowerCase().startsWith(k));
+          if (c) {
+            e.preventDefault();
+            once(() => props.onCommit(c.value, null, true));
+          }
+        }
+      }}
+      className="absolute top-0 left-0 z-30 w-40 rounded-md border bg-popover py-1 text-[13px] text-popover-foreground shadow-lg outline-none"
+    >
+      {choices.map((c, i) => (
+        <li
+          key={c.value || "~none"}
+          id={`${id}-${i}`}
+          role="option"
+          aria-selected={i === hi}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            once(() => props.onCommit(c.value, null, true));
+          }}
+          onPointerEnter={() => setHi(i)}
+          className={cn("flex cursor-pointer items-center gap-2 px-2 py-1", i === hi && "bg-accent text-accent-foreground", !c.value && "text-muted-foreground")}
+        >
+          {c.label}
+          {c.value ? <span className="ml-auto text-[10px] text-muted-foreground uppercase">{c.value[0]}</span> : null}
         </li>
       ))}
     </ul>

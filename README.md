@@ -88,10 +88,14 @@ Press **?** anywhere to see keyboard shortcuts. **Ctrl+K** (or **⌘K** on a Mac
 
 **Gantt** in the sidebar (or **G** then **G**) shows every project on one schedule, like MS Project or P6: each
 project is a band with its tasks under it, numbered by WBS (1, 1.1, 1.1.1…). The sheet on the left has the columns
-WBS, Issue type, Item, Progress, Start, Target date, Action by, Percent, Status, Closing note, Close date, Date
-added, Last modified and Project (**View** shows or hides them; drag a column edge to resize it). The chart on the
+WBS, Issue type, Task type, Item, Progress, Start, Target date, Action by, Percent, Status, Closing note, Note,
+Baseline revision, Version, Close date, Date added, Last modified and Project (**View** shows or hides them; drag a column edge to resize it). The chart on the
 right shows a bar from Start to Target date, filled to the percent done and coloured by status. A task with
 subtasks is a summary: its dates and percent come from its subtasks. A task of type **Milestone** is a diamond.
+
+Issue types suggested: Issue, Risk, Milestone, Change request, Decision, Info and Event, then **Task** below a
+divider (you can still type any other type). **Baseline revision** and **Version** are free text (e.g. "Rev B",
+"v2").
 
 Adding tasks:
 
@@ -113,6 +117,13 @@ between days, weeks, months and quarters. Your columns, zoom and filters are rem
 project page, **⋯ → Open in Gantt** shows only that project.
 
 Tasks live in the Notion database **Tasks**; every change is recorded in History.
+
+## Tasks
+
+**Tasks** in the sidebar (or **G** then **K**) is the task list: the same Gantt, showing only the rows of issue
+type **Task**, with their **Task type**: **Follow up**, **Action** or **Info**. Filter by Task type next to Status.
+A task added here is a Task automatically. In the Task type cell, type **F**, **A** or **I** to pick one (or
+press Enter for the list). Tasks has its own columns and filters, remembered in this browser.
 
 ## Backups
 

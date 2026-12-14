@@ -1,12 +1,13 @@
 "use client";
 
-/** The Gantt's view settings (zoom, columns, widths, filters, collapsed rows), kept in this browser. */
+/** The Gantt's (and the Tasks page's) view settings (zoom, columns, widths, filters, collapsed rows), kept in this browser. */
 import { useEffect, useRef, useState } from "react";
 import { GANTT_SCALES, isTaskStatus, type GanttScale } from "@/domain/gantt";
 import { PROJECT_STATUSES, type ProjectStatus, type TaskStatus } from "@/domain/types";
 import { COLUMNS, isColKey, type ColKey } from "./columns";
 
-const KEY = "gpm.gantt.v1";
+export const GANTT_PREFS_KEY = "gpm.gantt.v1";
+export const TASKS_PREFS_KEY = "gpm.tasks.v1";
 
 export interface GanttPrefs {
   scale: GanttScale;
@@ -26,11 +27,13 @@ export interface GanttPrefs {
   overdueOnly: boolean;
   hideClosed: boolean;
   hideEmpty: boolean;
+  /** Task types shown ([] = all; "" = no type). */
+  taskTypes: string[];
 }
 
 export const DEFAULT_PREFS: GanttPrefs = {
   scale: "week",
-  hidden: ["progress", "closingNote", "closeDate", "dateAdded", "lastModified", "project"],
+  hidden: ["taskType", "progress", "closingNote", "closeDate", "dateAdded", "lastModified", "project"],
   widths: {},
   gridWidth: 640,
   collapsed: [],
@@ -41,7 +44,32 @@ export const DEFAULT_PREFS: GanttPrefs = {
   overdueOnly: false,
   hideClosed: false,
   hideEmpty: false,
+  taskTypes: [],
 };
+
+/** The Tasks page: Task type instead of Issue type (always Task there), the Note shown. */
+export const DEFAULT_TASKS_PREFS: GanttPrefs = {
+  ...DEFAULT_PREFS,
+  hidden: ["issueType", "progress", "closingNote", "baselineRevision", "version", "closeDate", "dateAdded", "lastModified", "project"],
+};
+
+/** The columns there were before settings remembered which columns they had seen (Dec 2026). */
+const LEGACY_COLUMNS: readonly ColKey[] = [
+  "wbs",
+  "issueType",
+  "item",
+  "progress",
+  "start",
+  "target",
+  "actionBy",
+  "percent",
+  "status",
+  "closingNote",
+  "closeDate",
+  "dateAdded",
+  "lastModified",
+  "project",
+];
 
 export const GRID_MIN = 220;
 
@@ -49,15 +77,15 @@ const strings = (v: unknown, max = 5000): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.length <= 500).slice(0, max) : [];
 
 /** Reads stored settings, keeping only what is still valid. */
-export function parsePrefs(raw: string | null): GanttPrefs {
-  if (!raw) return DEFAULT_PREFS;
+export function parsePrefs(raw: string | null, defaults: GanttPrefs = DEFAULT_PREFS): GanttPrefs {
+  if (!raw) return defaults;
   let v: Record<string, unknown>;
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return DEFAULT_PREFS;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return defaults;
     v = parsed as Record<string, unknown>;
   } catch {
-    return DEFAULT_PREFS;
+    return defaults;
   }
   const widths: Partial<Record<ColKey, number>> = {};
   if (v.widths && typeof v.widths === "object") {
@@ -67,52 +95,69 @@ export function parsePrefs(raw: string | null): GanttPrefs {
   }
   const projectStatuses = strings(v.projectStatuses).filter((s): s is ProjectStatus => (PROJECT_STATUSES as readonly string[]).includes(s));
   return {
-    scale: (GANTT_SCALES as readonly unknown[]).includes(v.scale) ? (v.scale as GanttScale) : DEFAULT_PREFS.scale,
-    hidden: Array.isArray(v.hidden)
-      ? strings(v.hidden).filter((k): k is ColKey => isColKey(k) && !COLUMNS.find((c) => c.key === k)?.fixed)
-      : DEFAULT_PREFS.hidden,
+    scale: (GANTT_SCALES as readonly unknown[]).includes(v.scale) ? (v.scale as GanttScale) : defaults.scale,
+    hidden: Array.isArray(v.hidden) ? hiddenOf(strings(v.hidden), v.seen, defaults.hidden) : defaults.hidden,
     widths,
-    gridWidth: typeof v.gridWidth === "number" && Number.isFinite(v.gridWidth) ? Math.max(GRID_MIN, Math.round(v.gridWidth)) : DEFAULT_PREFS.gridWidth,
+    gridWidth: typeof v.gridWidth === "number" && Number.isFinite(v.gridWidth) ? Math.max(GRID_MIN, Math.round(v.gridWidth)) : defaults.gridWidth,
     collapsed: strings(v.collapsed),
     statuses: strings(v.statuses).filter(isTaskStatus),
     people: strings(v.people).map((s) => s.toLowerCase()),
     projects: strings(v.projects),
-    projectStatuses: projectStatuses.length ? projectStatuses : DEFAULT_PREFS.projectStatuses,
+    projectStatuses: projectStatuses.length ? projectStatuses : defaults.projectStatuses,
     overdueOnly: v.overdueOnly === true,
     hideClosed: v.hideClosed === true,
-    hideEmpty: v.hideEmpty === true,
+    hideEmpty: typeof v.hideEmpty === "boolean" ? v.hideEmpty : defaults.hideEmpty,
+    taskTypes: strings(v.taskTypes, 10),
   };
+}
+
+/** Hidden columns as stored; a column added since they were saved is shown or hidden as by default. */
+function hiddenOf(stored: string[], seenRaw: unknown, defaults: readonly ColKey[]): ColKey[] {
+  const seen = new Set<string>(Array.isArray(seenRaw) ? strings(seenRaw) : LEGACY_COLUMNS);
+  const out = stored.filter((k): k is ColKey => isColKey(k) && !COLUMNS.find((c) => c.key === k)?.fixed);
+  for (const k of defaults) if (!seen.has(k) && !out.includes(k)) out.push(k);
+  return out;
+}
+
+/** What is stored: the settings and the columns they know about. */
+export function serializePrefs(p: GanttPrefs): string {
+  return JSON.stringify({ ...p, seen: COLUMNS.map((c) => c.key) });
 }
 
 /**
  * The settings, read after mount (so server and browser render the same first HTML) and saved on every change.
  * `ready` is false until they were read.
  */
-export function useGanttPrefs(): [GanttPrefs, (change: (p: GanttPrefs) => GanttPrefs) => void, boolean] {
-  const [prefs, setPrefs] = useState<GanttPrefs>(DEFAULT_PREFS);
+export function useGanttPrefs(
+  key: string = GANTT_PREFS_KEY,
+  defaults: GanttPrefs = DEFAULT_PREFS,
+): [GanttPrefs, (change: (p: GanttPrefs) => GanttPrefs) => void, boolean] {
+  const [prefs, setPrefs] = useState<GanttPrefs>(defaults);
   const [ready, setReady] = useState(false);
   const loaded = useRef(false);
 
   useEffect(() => {
     let raw: string | null = null;
     try {
-      raw = window.localStorage.getItem(KEY);
+      raw = window.localStorage.getItem(key);
     } catch {
       /* private mode */
     }
     loaded.current = true;
-    setPrefs(parsePrefs(raw));
+    setPrefs(parsePrefs(raw, defaults));
     setReady(true);
+    // Read once on mount: the page's key and defaults never change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     if (!loaded.current) return;
     try {
-      window.localStorage.setItem(KEY, JSON.stringify(prefs));
+      window.localStorage.setItem(key, serializePrefs(prefs));
     } catch {
       /* private mode or full */
     }
-  }, [prefs]);
+  }, [prefs, key]);
 
   return [prefs, setPrefs, ready];
 }

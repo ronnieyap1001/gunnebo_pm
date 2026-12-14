@@ -31,6 +31,10 @@ export interface GanttExportRow {
   percent: number;
   status: TaskStatus;
   closingNote: string;
+  taskType: string;
+  note: string;
+  baselineRevision: string;
+  version: string;
   closeDate: Ymd | null;
   dateAdded: Ymd | null;
   /** e.g. "8 Dec 2026, 10:30" in the app's time zone. */
@@ -107,6 +111,10 @@ export function ganttExportInput(data: GanttData, projectIds: readonly string[] 
           percent: roll ? roll.percent : t.percent,
           status: t.status,
           closingNote: t.closingNote,
+          taskType: t.taskType,
+          note: t.note,
+          baselineRevision: t.baselineRevision,
+          version: t.version,
           closeDate: t.closeDate,
           dateAdded: t.dateAdded || null,
           lastModified: t.lastModified ? formatInstant(t.lastModified, data.timeZone) : "",
@@ -178,6 +186,10 @@ export const GANTT_COLUMNS = [
   "Percent",
   "Status",
   "Closing note",
+  "Task type",
+  "Note",
+  "Baseline revision",
+  "Version",
   "Close date",
   "Date added",
   "Last modified",
@@ -203,6 +215,10 @@ export async function buildGanttXlsx(input: GanttExportInput): Promise<Buffer> {
       text("", band),
       text("", band),
       text("", band),
+      text("", band),
+      text("", band),
+      text("", band),
+      text("", band),
       text(p.code, band),
     ]);
     for (const r of p.rows) {
@@ -218,6 +234,10 @@ export async function buildGanttXlsx(input: GanttExportInput): Promise<Buffer> {
         percent(r.percent, strong),
         status(r.status),
         text(r.closingNote, { wrap: true }),
+        text(r.taskType),
+        text(r.note, { wrap: true }),
+        text(r.baselineRevision),
+        text(r.version),
         date(r.closeDate),
         date(r.dateAdded),
         text(r.lastModified),
@@ -265,6 +285,10 @@ export async function buildGanttXlsx(input: GanttExportInput): Promise<Buffer> {
         { width: 8 },
         { width: 12 },
         { width: 36 },
+        { width: 12 },
+        { width: 36 },
+        { width: 14 },
+        { width: 10 },
         { width: 12 },
         { width: 12 },
         { width: 18 },

@@ -245,6 +245,13 @@ export function valueOf(t: Task, col: ColKey): unknown {
   }
 }
 
+/** Colours of the task types (Tasks page). */
+const TASK_TYPE_TONE: Readonly<Record<string, string>> = {
+  "Follow up": "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200",
+  Action: "border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200",
+  Info: "border-border bg-muted text-muted-foreground",
+};
+
 function dateText(ymd: Ymd | null | undefined): string {
   return ymd ? formatYmd(ymd) : "";
 }
@@ -365,8 +372,18 @@ function CellContent(props: GridProps & { row: Row; index: number; col: SizedCol
     }
     case "issueType":
       return <span className="truncate">{t.issueType}</span>;
+    case "taskType":
+      return t.taskType ? (
+        <span className={cn("inline-flex max-w-full items-center truncate rounded-full border px-1.5 text-[11px] leading-[18px]", TASK_TYPE_TONE[t.taskType] ?? "")}>
+          {t.taskType}
+        </span>
+      ) : null;
+    case "baselineRevision":
+    case "version":
+      return <span className="truncate">{t[col.key]}</span>;
     case "progress":
-    case "closingNote": {
+    case "closingNote":
+    case "note": {
       const text = t[col.key];
       return (
         <span className="truncate" title={text || undefined}>

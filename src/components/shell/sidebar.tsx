@@ -10,6 +10,7 @@ import {
   FolderKanban,
   Keyboard,
   LayoutGrid,
+  ListTodo,
   LogOut,
   Moon,
   PanelLeftClose,
@@ -31,6 +32,7 @@ import { useIsMac } from "./use-now";
 const MAIN_NAV = [
   { href: "/projects", label: "Projects", icon: FolderKanban, keys: "G R" },
   { href: "/gantt", label: "Gantt", icon: ChartGantt, keys: "G G" },
+  { href: "/tasks", label: "Tasks", icon: ListTodo, keys: "G K" },
   { href: "/template", label: "Template Flow", icon: Workflow, keys: "G T" },
 ];
 
