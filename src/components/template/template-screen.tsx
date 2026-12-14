@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef
 import { useRouter } from "next/navigation";
 import { useReactFlow } from "@xyflow/react";
 import { toast } from "sonner";
-import { Archive, Copy, CornerDownRight, Maximize, PanelRight, Plus, Trash2 } from "lucide-react";
+import { Archive, Copy, CornerDownRight, List, Maximize, PanelRight, Plus, Trash2, Workflow } from "lucide-react";
 import { FIELD_TYPE_META } from "@/domain/fieldTypes";
 import { wouldCreateCycle } from "@/domain/graph";
 import { autoLayout } from "@/domain/layout";
@@ -47,6 +47,7 @@ import { ConnectionFeedback } from "./connection-feedback";
 import { EDGE_TOOL_CLASS, EdgeTools, type EdgeSpot } from "./edge-tools";
 import { ImportDialog } from "./import-dialog";
 import { InfoStrip } from "./info-strip";
+import { TemplateListView } from "./list-view";
 import { ShortcutsDialog } from "./shortcuts-dialog";
 import { editorReducer, stateFromView, typeLineOf, type ArchivedSnapshot, type EditorState } from "./state";
 import { PANEL_BODY_ATTR, TemplatePanel } from "./template-panel";
@@ -80,7 +81,11 @@ export interface TemplateScreenProps {
   initialSelectedId: string | null;
   /** `?job=&kind=` of a job that was running when the page reloaded. */
   resume: { opId: string; kind: ResumableKind } | null;
+  /** `?view=list` opens the List view (milestones and their properties) instead of the flowchart. */
+  initialView?: TemplateViewMode;
 }
+
+export type TemplateViewMode = "flow" | "list";
 
 export function TemplateScreen(props: TemplateScreenProps) {
   return (
@@ -106,7 +111,7 @@ function freeSpot(p: Position, taken: Position[]): Position {
   return { x: Math.round(p.x), y: Math.round(p.y) };
 }
 
-function TemplateEditor({ view, initialSelectedId, resume }: TemplateScreenProps) {
+function TemplateEditor({ view, initialSelectedId, resume, initialView = "flow" }: TemplateScreenProps) {
   const rf = useReactFlow();
   const router = useRouter();
   const controls = useFlowControls();
@@ -124,6 +129,7 @@ function TemplateEditor({ view, initialSelectedId, resume }: TemplateScreenProps
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const [menuTarget, setMenuTarget] = useState<MenuTarget | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<TemplateViewMode>(initialView);
   const [edgeHover, setEdgeHover] = useState<EdgeSpot | null>(null);
   const [edgeSel, setEdgeSel] = useState<EdgeSpot | null>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -257,6 +263,22 @@ function TemplateEditor({ view, initialSelectedId, resume }: TemplateScreenProps
       if (p) rf.setCenter(p.x + NODE_W / 2, p.y + NODE_H / 2, { zoom: zoom ?? Math.max(rf.getZoom(), 0.9), duration: 300 });
     },
     [positionOf, rf],
+  );
+
+  /** Flowchart ⇄ List. Back on the flowchart, the selected card is centred (or the whole chart fitted). */
+  const switchView = useCallback(
+    (mode: TemplateViewMode, focusId: string | null = selectedId) => {
+      setViewMode(mode);
+      setSearchParams({ view: mode === "list" ? "list" : null });
+      if (mode === "flow") {
+        window.setTimeout(() => {
+          const n = focusId ? rf.getNode(focusId) : undefined;
+          if (n) rf.setCenter(n.position.x + NODE_W / 2, n.position.y + NODE_H / 2, { zoom: 1, duration: 0 });
+          else fitAll(0);
+        }, 150);
+      }
+    },
+    [fitAll, rf, selectedId],
   );
 
   // Close the panel when its milestone disappears (e.g. archived in another tab). A milestone that was just created
@@ -816,12 +838,17 @@ function TemplateEditor({ view, initialSelectedId, resume }: TemplateScreenProps
         e.preventDefault();
         openNew();
       },
+      v: (e) => {
+        e.preventDefault();
+        switchView(viewMode === "flow" ? "list" : "flow");
+      },
       l: (e) => {
-        if (!state.rows.length) return;
+        if (!state.rows.length || viewMode !== "flow") return;
         e.preventDefault();
         setLayoutMenuOpen(true);
       },
       f: (e) => {
+        if (viewMode !== "flow") return;
         e.preventDefault();
         fitAll();
       },
@@ -851,10 +878,57 @@ function TemplateEditor({ view, initialSelectedId, resume }: TemplateScreenProps
     <div className="flex h-svh min-h-0 flex-col">
       <PageHeader
         title="Template Flow"
-        description="The flow every new project copies. Drag cards to arrange them; drag from a card's dot to another card to draw an arrow."
+        description={
+          viewMode === "flow"
+            ? "The flow every new project copies. Drag cards to arrange them; drag from a card's dot to another card to draw an arrow."
+            : "The milestones every new project copies, in flow order, with their properties. Edit them in place."
+        }
+        tabs={
+          <div role="tablist" aria-label="View" className="inline-flex shrink-0 rounded-md border p-0.5">
+            {(
+              [
+                { m: "flow", label: "Flowchart", icon: Workflow },
+                { m: "list", label: "List", icon: List },
+              ] as const
+            ).map((v) => (
+              <button
+                key={v.m}
+                type="button"
+                role="tab"
+                aria-selected={viewMode === v.m}
+                title={`${v.label} (V)`}
+                onClick={() => viewMode !== v.m && switchView(v.m)}
+                className={cn(
+                  "inline-flex h-6 items-center gap-1 rounded px-2 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                  viewMode === v.m ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <v.icon className="size-3.5" aria-hidden />
+                {v.label}
+              </button>
+            ))}
+          </div>
+        }
       />
       <div className="relative flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
+          {viewMode === "list" ? (
+            <TemplateListView
+              rows={state.rows}
+              edges={state.edges}
+              selectedId={selected?.id ?? null}
+              onSelect={select}
+              onSave={save}
+              onShowInFlow={(id) => {
+                select(id);
+                switchView("flow", id);
+              }}
+              onInsertAfter={openInsertAfter}
+              onDuplicate={(id) => void duplicate(id)}
+              onArchive={setArchiveAskId}
+              onNew={() => openNew({ x: 0, y: 0 })}
+            />
+          ) : (
           <ContextMenu onOpenChange={setContextMenuOpen}>
             <ContextMenuTrigger asChild onContextMenu={onCanvasContextMenu}>
               <div
@@ -984,13 +1058,14 @@ function TemplateEditor({ view, initialSelectedId, resume }: TemplateScreenProps
               ) : null}
             </ContextMenuContent>
           </ContextMenu>
+          )}
           <InfoStrip
             milestoneCount={state.rows.length}
             arrowCount={state.edges.length}
             unconnected={unconnected}
             onPick={(id) => {
               select(id);
-              centreOn(id);
+              if (viewMode === "flow") centreOn(id);
             }}
           />
         </div>
@@ -1011,7 +1086,7 @@ function TemplateEditor({ view, initialSelectedId, resume }: TemplateScreenProps
             onArchive={(reconnect) => archive(selected.id, reconnect)}
             onOpen={(id) => {
               select(id);
-              centreOn(id);
+              if (viewMode === "flow") centreOn(id);
             }}
           />
         ) : null}

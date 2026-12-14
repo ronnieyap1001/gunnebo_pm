@@ -65,7 +65,8 @@ export function ArchiveConfirmBody({
 }
 
 /**
- * The same confirmation, anchored to a node on the canvas (Delete key or the node's context menu). The anchor is
+ * The same confirmation, anchored to a node on the canvas (Delete key or the node's context menu) or to a row of the
+ * List view. The anchor is
  * a fixed-position box over the node's screen rectangle, read when the popover opens.
  */
 export function CanvasArchiveConfirm({
@@ -87,7 +88,9 @@ export function CanvasArchiveConfirm({
       setRect(null);
       return;
     }
-    const el = document.querySelector(`.react-flow__node[data-id="${CSS.escape(row.id)}"]`);
+    const id = CSS.escape(row.id);
+    // A card on the canvas, or the milestone's row in the List view.
+    const el = document.querySelector(`.react-flow__node[data-id="${id}"], tr[data-milestone-id="${id}"]`);
     const r = el?.getBoundingClientRect();
     const canvas = document.querySelector(".react-flow")?.getBoundingClientRect();
     if (r && r.width > 0) setRect({ left: r.left, top: r.top, width: r.width, height: r.height });

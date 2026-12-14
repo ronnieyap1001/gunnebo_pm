@@ -23,6 +23,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
       view={view}
       initialSelectedId={m && view.milestones.some((r) => r.id === m) ? m : null}
       resume={resume}
+      initialView={sp.view === "list" ? "list" : "flow"}
     />
   );
 }
