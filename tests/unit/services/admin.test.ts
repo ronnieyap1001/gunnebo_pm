@@ -5,7 +5,9 @@ import {
   listProjectIdsForRepair,
   recordBackup,
   repairMirrorsBatch,
+  isLogoDataUrl,
   setDisplayName,
+  setLogo,
   setTimeZone,
   startOver,
   verifyHistoryPage,
@@ -52,6 +54,38 @@ describe("settings", () => {
     expect(await getAppSettings(w.repo)).toMatchObject({ timeZone: "Europe/London", displayName: "Ronnie Yap", backupLastAt: NOW });
     expect(await w.repo.settings.get(SETTINGS.timeZone)).toBe("Europe/London");
     expect((await w.repo.history.listAll({ type: EV.settingsUpdated })).items).toHaveLength(2);
+  });
+});
+
+describe("app logo", () => {
+  const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+  it("accepts only small PNG, JPEG or WebP data URLs", () => {
+    expect(isLogoDataUrl(PNG)).toBe(true);
+    expect(isLogoDataUrl("data:image/webp;base64,UklGRg==")).toBe(true);
+    expect(isLogoDataUrl("data:image/svg+xml;base64,PHN2Zz4=")).toBe(false);
+    expect(isLogoDataUrl("https://example.com/logo.png")).toBe(false);
+    expect(isLogoDataUrl(`data:image/png;base64,${"A".repeat(150_000)}`)).toBe(false);
+    expect(isLogoDataUrl(null)).toBe(false);
+  });
+
+  it("stores a logo, logs it without the picture, and puts the default back", async () => {
+    const w = world();
+    expect((await getAppSettings(w.repo)).logo).toBeNull();
+    await setLogo(w.ctx(), PNG);
+    expect((await getAppSettings(w.repo)).logo).toBe(PNG);
+    await setLogo(w.ctx(), PNG); // unchanged: no second history row
+    await setLogo(w.ctx(), null);
+    expect((await getAppSettings(w.repo)).logo).toBeNull();
+    const rows = (await w.repo.history.listAll({ type: EV.settingsUpdated })).items;
+    expect(rows.map((r) => r.summary).sort()).toEqual(["Settings · Logo: Custom logo → Default logo", "Settings · Logo: Default logo → Custom logo"]);
+    expect(JSON.stringify(rows)).not.toContain("base64");
+  });
+
+  it("refuses an SVG or oversized logo", async () => {
+    const w = world();
+    await expectAppError(setLogo(w.ctx(), "data:image/svg+xml;base64,PHN2Zz4="), "VALIDATION");
+    expect((await getAppSettings(w.repo)).logo).toBeNull();
   });
 });
 

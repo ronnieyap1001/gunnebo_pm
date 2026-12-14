@@ -24,6 +24,8 @@ import { reconcileProject } from "./projects";
 export interface AppSettings {
   timeZone: string;
   displayName: string;
+  /** Custom app logo as a data URL (PNG, JPEG or WebP), or null for the built-in mark. */
+  logo: string | null;
   backupLastAt: Iso | null;
   seedAppliedAt: Iso | null;
   templateRevision: number;
@@ -37,6 +39,7 @@ export async function getAppSettings(repo: Repo): Promise<AppSettings> {
   return {
     timeZone: isValidTimeZone(tz) ? tz : DEFAULT_TIME_ZONE,
     displayName: typeof name === "string" && name.trim() ? name.trim() : DEFAULT_ACTOR,
+    logo: isLogoDataUrl(all[SETTINGS.logo]) ? (all[SETTINGS.logo] as string) : null,
     backupLastAt: str(all[SETTINGS.backupLastAt]),
     seedAppliedAt: str(all[SETTINGS.seedAppliedAt]),
     templateRevision: revision,
@@ -75,6 +78,34 @@ export async function setDisplayName(ctx: Ctx, name: string): Promise<void> {
     data: { key: SETTINGS.displayName, old: current ?? null, new: clean },
   });
   await ctx.repo.settings.set(SETTINGS.displayName, clean);
+}
+
+/** Largest logo accepted, in characters of data URL (the browser shrinks the picture well below this first). */
+export const MAX_LOGO_CHARS = 150_000;
+const LOGO_DATA_URL = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+/** A PNG, JPEG or WebP data URL small enough to store as one setting. Never SVG (it can carry script). */
+export function isLogoDataUrl(v: unknown): v is string {
+  return typeof v === "string" && v.length <= MAX_LOGO_CHARS && LOGO_DATA_URL.test(v);
+}
+
+/** Replaces the app logo shown at the top of the sidebar; null puts the built-in mark back. */
+export async function setLogo(ctx: Ctx, logo: string | null): Promise<void> {
+  if (logo !== null && !isLogoDataUrl(logo)) {
+    throw new AppError("VALIDATION", "The logo must be a PNG, JPEG or WebP picture under 150 KB. Try a smaller picture.");
+  }
+  const current = await ctx.repo.settings.get<string | null>(SETTINGS.logo);
+  if ((current ?? null) === logo) return;
+  const label = (v: string | null | undefined) => (v ? "Custom logo" : "Default logo");
+  await appendHistory(ctx, {
+    type: EV.settingsUpdated,
+    summary: summaryFor("Settings", `Logo: ${label(current)} → ${label(logo)}`),
+    oldDisplay: label(current),
+    newDisplay: label(logo),
+    // The picture itself is not copied into history (too large); only whether it was set.
+    data: { key: SETTINGS.logo, old: current ? "custom" : null, new: logo ? "custom" : null },
+  });
+  await ctx.repo.settings.set(SETTINGS.logo, logo);
 }
 
 /** Records that a full backup was downloaded (the sidebar warns after 7 days without one). */

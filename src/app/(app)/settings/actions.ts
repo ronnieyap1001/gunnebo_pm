@@ -14,6 +14,7 @@ import {
   recordBackup,
   repairMirrorsBatch,
   setDisplayName,
+  setLogo,
   setTimeZone,
   startOver,
   startResetTemplate,
@@ -39,6 +40,19 @@ export async function saveDisplayNameAction(opId: string, name: string): Promise
     async (ctx) => {
       await setDisplayName(ctx, parsed.data);
       return { name: parsed.data.trim().replace(/\s+/g, " ") };
+    },
+    { tags: [TAGS.settings] },
+  );
+}
+
+export async function saveLogoAction(opId: string, logo: string | null): Promise<ActionResult<{ logo: string | null }>> {
+  const parsed = text(160_000).nullable().safeParse(logo);
+  if (!parsed.success) return fail("The logo is too large. Try a smaller picture.", "VALIDATION");
+  return runAction(
+    opId,
+    async (ctx) => {
+      await setLogo(ctx, parsed.data);
+      return { logo: parsed.data };
     },
     { tags: [TAGS.settings] },
   );

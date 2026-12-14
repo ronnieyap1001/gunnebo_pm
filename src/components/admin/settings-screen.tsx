@@ -10,6 +10,7 @@ import {
   Download,
   ExternalLink,
   FileWarning,
+  ImageUp,
   Loader2,
   LogOut,
   RefreshCw,
@@ -33,6 +34,7 @@ import {
   repairBatchAction,
   repairListAction,
   saveDisplayNameAction,
+  saveLogoAction,
   saveTimeZoneAction,
   signOutEverywhereAction,
   startOverAction,
@@ -46,6 +48,7 @@ import { ago, downloadText, when, ymdIn } from "./format";
 import { Notice } from "./notice";
 import { ProgressImportGroup } from "./progress-import";
 import { SettingsGroup, SettingsRow } from "./settings-section";
+import { AppMark } from "@/components/shell/app-mark";
 import { useJob } from "./use-job";
 
 const COMMON_ZONES: { tz: string; label: string }[] = [
@@ -304,8 +307,9 @@ export function SettingsScreen({
 
   return (
     <main className="mx-auto w-full max-w-4xl space-y-6 px-4 py-6">
-      <SettingsGroup id="general" title="General" description="How the app names you and decides what “today” is.">
+      <SettingsGroup id="general" title="General" description="How the app names you, looks, and decides what “today” is.">
         <NameRow initial={settings.displayName} disabled={busy} />
+        <LogoRow initial={settings.logo} disabled={busy} />
         <TimeZoneRow initial={settings.timeZone} now={now} disabled={busy} />
       </SettingsGroup>
 
@@ -577,6 +581,118 @@ function NameRow({ initial, disabled }: { initial: string; disabled: boolean }) 
         </Button>
       </SettingsRow>
     </form>
+  );
+}
+
+/** Longest side of the stored logo, in pixels (the sidebar shows it at 24 px; 128 stays sharp on any screen). */
+const LOGO_PX = 128;
+const LOGO_MAX_CHARS = 150_000;
+const LOGO_ACCEPT = "image/png,image/jpeg,image/webp,image/gif,image/svg+xml";
+
+/**
+ * Draws the chosen picture into a square-fitting canvas no larger than LOGO_PX and returns it as a PNG data URL
+ * (WebP, then JPEG, when the PNG is too large). Pictures of any type the browser can open become PNG/WebP/JPEG here,
+ * so the server never stores an SVG.
+ */
+async function shrinkLogo(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.decoding = "async";
+    img.src = url;
+    try {
+      await img.decode();
+    } catch {
+      throw new Error("This file could not be opened as a picture. Use a PNG, JPEG, WebP, GIF or SVG file.");
+    }
+    const w0 = img.naturalWidth || LOGO_PX;
+    const h0 = img.naturalHeight || LOGO_PX;
+    const scale = Math.min(1, LOGO_PX / Math.max(w0, h0));
+    const w = Math.max(1, Math.round(w0 * scale));
+    const h = Math.max(1, Math.round(h0 * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const g = canvas.getContext("2d");
+    if (!g) throw new Error("The browser could not prepare the picture. Try another browser.");
+    g.imageSmoothingQuality = "high";
+    g.drawImage(img, 0, 0, w, h);
+    for (const [type, q] of [
+      ["image/png", undefined],
+      ["image/webp", 0.9],
+      ["image/jpeg", 0.85],
+    ] as const) {
+      const out = canvas.toDataURL(type, q);
+      if (out.startsWith(`data:${type};`) && out.length <= LOGO_MAX_CHARS) return out;
+    }
+    throw new Error("The picture is too detailed to store. Try a simpler or smaller logo.");
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function LogoRow({ initial, disabled }: { initial: string | null; disabled: boolean }) {
+  const router = useRouter();
+  const input = useRef<HTMLInputElement>(null);
+  const pending = useRef<{ value: string; opId: string } | null>(null);
+  const [logo, setLogo] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => setLogo(initial), [initial]);
+
+  async function save(next: string | null) {
+    setSaving(true);
+    setError(null);
+    const opId = opIdFor(pending, next ?? "");
+    const r = await callAction(() => saveLogoAction(opId, next));
+    setSaving(false);
+    if (!r.ok) {
+      setError(r.error);
+      toastError(r, "Logo not saved");
+      return;
+    }
+    pending.current = null;
+    setLogo(r.data.logo);
+    toast.success(r.data.logo ? "Logo saved" : "Default logo restored");
+    router.refresh();
+  }
+
+  async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (file.size > 10_000_000) {
+      setError("The file is larger than 10 MB. Choose a smaller picture.");
+      return;
+    }
+    try {
+      await save(await shrinkLogo(file));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "This picture could not be used.");
+    }
+  }
+
+  return (
+    <SettingsRow
+      title="App logo"
+      description="Shown at the top of the sidebar. Use a square picture (PNG, JPEG, WebP, GIF or SVG); it is shrunk to 128 px."
+      below={error ? <p className="text-xs text-destructive" role="alert">{error}</p> : null}
+    >
+      <span className="flex size-10 items-center justify-center rounded-md border bg-sidebar" data-testid="logo-preview">
+        <AppMark className="size-6" src={logo} />
+      </span>
+      <input ref={input} type="file" accept={LOGO_ACCEPT} className="sr-only" aria-label="Choose a logo picture" onChange={onFile} tabIndex={-1} />
+      <Button type="button" variant="outline" onClick={() => input.current?.click()} disabled={disabled || saving}>
+        {saving ? <Loader2 className="animate-spin" aria-hidden /> : <ImageUp aria-hidden />}
+        {logo ? "Change logo…" : "Upload logo…"}
+      </Button>
+      {logo ? (
+        <Button type="button" variant="ghost" onClick={() => void save(null)} disabled={disabled || saving}>
+          <RotateCcw aria-hidden />
+          Use default
+        </Button>
+      ) : null}
+    </SettingsRow>
   );
 }
 

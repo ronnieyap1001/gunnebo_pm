@@ -86,7 +86,7 @@ function NavLink({
   );
 }
 
-export function Sidebar({ backup }: { backup: BackupStatus | null }) {
+export function Sidebar({ backup, logo = null }: { backup: BackupStatus | null; logo?: string | null }) {
   const pathname = usePathname() ?? "/";
   const { resolvedTheme, setTheme } = useTheme();
   const { openPalette, openShortcuts } = useShell();
@@ -128,7 +128,7 @@ export function Sidebar({ backup }: { backup: BackupStatus | null }) {
       aria-label="Main navigation"
     >
       <div className={cn("flex h-12 items-center gap-2 border-b px-3", collapsed && "justify-center px-0")}>
-        <AppMark className="size-6" />
+        <AppMark className="size-6" src={logo} />
         {!collapsed && <span className="truncate text-sm font-semibold">Gunnebo PM</span>}
       </div>
 

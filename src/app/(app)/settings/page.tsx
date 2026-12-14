@@ -16,7 +16,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const kind = typeof sp.kind === "string" ? sp.kind : null;
   return (
     <>
-      <PageHeader title="Settings" tabs={<SettingsTabs />} description="Your name, time zone, backups, maintenance and the Notion connection." />
+      <PageHeader title="Settings" tabs={<SettingsTabs />} description="Your name, logo, time zone, backups, maintenance and the Notion connection." />
       <SettingsScreen
         settings={settings}
         status={status}

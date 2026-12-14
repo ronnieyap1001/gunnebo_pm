@@ -20,6 +20,7 @@ export const SETTINGS = {
   templateRevision: "template.revision",
   timeZone: "app.timezone",
   displayName: "app.displayName",
+  logo: "app.logo",
   seedAppliedAt: "seed.appliedAt",
   backupLastAt: "backup.lastAt",
 } as const;
