@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boardTasks, buildColumns, dropPatch, initials, NO_FILTERS } from "@/components/tasks/board-model";
+import { boardTasks, buildColumns, dropPatch, gridRows, initials, NO_FILTERS } from "@/components/tasks/board-model";
 import { newTaskFields } from "@/domain/gantt";
 import type { Task } from "@/domain/types";
 import type { GanttProjectDTO } from "@/server/queries";
@@ -83,5 +83,12 @@ describe("Tasks board", () => {
 
   it("shows initials", () => {
     expect([initials("Alex Tan"), initials("PE team"), initials("Logistics"), initials(" ")]).toEqual(["AT", "PT", "LO", "?"]);
+  });
+
+  it("lists Grid rows in the order the tasks were added, completed ones in place", () => {
+    const a = task("a");
+    const b = task("b", { status: "CLOSED" });
+    const c = task("c", { target: "2026-12-01" });
+    expect(gridRows([c, b, a]).map((t) => t.id)).toEqual(["a", "b", "c"]);
   });
 });

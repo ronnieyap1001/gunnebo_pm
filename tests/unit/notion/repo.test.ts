@@ -454,6 +454,7 @@ function taskInput(projectId: string, over: Partial<TaskInput> = {}): TaskInput 
     percent: 0,
     status: "OPEN",
     taskType: "",
+    priority: "",
     note: "",
     baselineRevision: "",
     version: "",
