@@ -1,7 +1,15 @@
 import { cn } from "@/lib/utils";
 
-/** Small logo: three connected flow nodes (grey → blue → green). */
-export function AppMark({ className }: { className?: string }) {
+/**
+ * Small logo: three connected flow nodes (grey → blue → green), or the custom logo from Settings when `src` is set
+ * (a PNG, JPEG or WebP data URL, fitted inside the same square).
+ */
+export function AppMark({ className, src }: { className?: string; src?: string | null }) {
+  if (src) {
+    return (
+      <img src={src} alt="" aria-hidden="true" className={cn("shrink-0 object-contain", className)} />
+    );
+  }
   return (
     <svg viewBox="0 0 32 32" aria-hidden="true" className={cn("shrink-0", className)}>
       <rect width="32" height="32" rx="7" className="fill-foreground" />

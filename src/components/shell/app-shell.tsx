@@ -54,7 +54,15 @@ function anyDialogOpen(): boolean {
  * Client shell: sidebar, command palette (⌘K / Ctrl+K), "?" shortcut overlay and the "G then P/R/L/T" navigation keys.
  * Screen-level "?" handlers (Template, Library) win: the overlay only opens when no screen handled the key.
  */
-export function AppShell({ backup, children }: { backup: BackupStatus | null; children: React.ReactNode }) {
+export function AppShell({
+  backup,
+  logo = null,
+  children,
+}: {
+  backup: BackupStatus | null;
+  logo?: string | null;
+  children: React.ReactNode;
+}) {
   const router = useRouter();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -115,7 +123,7 @@ export function AppShell({ backup, children }: { backup: BackupStatus | null; ch
   return (
     <ShellContext.Provider value={api}>
       <div className="flex min-h-svh">
-        <Sidebar backup={backup} />
+        <Sidebar backup={backup} logo={logo} />
         <div className="flex min-w-0 flex-1 flex-col">{children}</div>
       </div>
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onShowShortcuts={openShortcuts} />

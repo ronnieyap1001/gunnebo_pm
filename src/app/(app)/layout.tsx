@@ -24,8 +24,21 @@ async function readBackupStatus(): Promise<BackupStatus | null> {
   }
 }
 
+/** Custom logo from Settings, or null for the built-in mark (also when the settings can't be read right now). */
+async function readLogo(): Promise<string | null> {
+  try {
+    return (await getCachedAppSettings()).logo;
+  } catch {
+    return null;
+  }
+}
+
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   await requireUser();
-  const backup = await readBackupStatus();
-  return <AppShell backup={backup}>{children}</AppShell>;
+  const [backup, logo] = await Promise.all([readBackupStatus(), readLogo()]);
+  return (
+    <AppShell backup={backup} logo={logo}>
+      {children}
+    </AppShell>
+  );
 }
