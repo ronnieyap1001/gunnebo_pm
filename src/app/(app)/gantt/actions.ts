@@ -14,6 +14,7 @@ import {
   archiveTask,
   createTask,
   moveTask,
+  moveTaskToProject,
   restoreTaskBatch,
   updateTask,
   type TaskActionResult,
@@ -100,5 +101,12 @@ export async function restoreTasksAction(
   return runAction(opId, async (ctx) => {
     const i = parse(z.object({ projectId: Id, batchId: z.string().min(1).max(200), taskIds: z.array(Id).max(500).optional() }), input);
     return changes(await restoreTaskBatch(ctx, i));
+  });
+}
+
+export async function moveTaskToProjectAction(opId: string, input: { taskId: string; projectId: string }): Promise<ActionResult<TaskChanges>> {
+  return runAction(opId, async (ctx) => {
+    const i = parse(z.object({ taskId: Id, projectId: Id }), input);
+    return changes(await moveTaskToProject(ctx, i));
   });
 }
