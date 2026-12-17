@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useStore } from "zustand";
 import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { toast } from "sonner";
-import { Calendar, CheckCircle2, ChevronDown, ChevronRight, Circle, FileText, Grid3x3, Kanban, Loader2, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { Calendar, CheckCircle2, ChevronDown, ChevronRight, Circle, Columns3, FileText, Grid3x3, Kanban, Loader2, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { formatYmd } from "@/domain/dates";
 import { buildTaskForest, effectivePriority, isOverdue, PRIORITIES, isTaskDone, rollupForest, TASK_ISSUE_TYPE, TASK_LIMITS, TASK_STATUS_LABELS, TASK_STATUS_TONE, TASK_TYPES } from "@/domain/gantt";
 import { TASK_STATUSES, type Task, type TaskStatus, type Ymd } from "@/domain/types";
@@ -23,6 +23,15 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { DateField } from "@/components/fields/value-editor";
 import { EmptyState } from "@/components/common/empty-state";
 import { MultiFilter } from "@/components/portfolio/multi-filter";
@@ -46,7 +55,7 @@ import {
   type BoardFilters,
   type GroupBy,
 } from "./board-model";
-import { TaskGrid } from "./grid-view";
+import { DEFAULT_GRID_COLUMNS, GRID_COLUMNS, isGridColKey, TaskGrid, type GridColKey } from "./grid-view";
 
 const PREFS_KEY = "gpm.tasks.board.v1";
 
@@ -64,6 +73,8 @@ interface BoardPrefs {
   openDone: string[];
   /** Project of the last task added (the default for the next one). */
   lastProject: string | null;
+  /** Grid columns shown, in any order (Task name always is). */
+  gridColumns: GridColKey[];
 }
 
 const DEFAULT_BOARD_PREFS: BoardPrefs = {
@@ -71,6 +82,7 @@ const DEFAULT_BOARD_PREFS: BoardPrefs = {
   filters: NO_FILTERS,
   openDone: [],
   lastProject: null,
+  gridColumns: [...DEFAULT_GRID_COLUMNS],
 };
 
 function readPrefs(): BoardPrefs {
@@ -91,6 +103,7 @@ function readPrefs(): BoardPrefs {
       },
       openDone: strings(v.openDone),
       lastProject: typeof v.lastProject === "string" ? v.lastProject : null,
+      gridColumns: Array.isArray(v.gridColumns) ? v.gridColumns.filter(isGridColKey) : [...DEFAULT_GRID_COLUMNS],
     };
   } catch {
     return DEFAULT_BOARD_PREFS;
@@ -216,7 +229,7 @@ export function TasksBoard({ data, initialView = "grid" }: { data: GanttData; in
     const col = columns.find((c) => c.key === e.over?.id);
     if (!t || !col) return;
     if (!col.patch) {
-      if (col.projectId && col.projectId !== t.projectId) toast("A task stays in its project. Group by Progress, Task type or Assigned to, to drag it.");
+      if (col.projectId && col.projectId !== t.projectId) api.moveTaskToProject(t.id, col.projectId);
       return;
     }
     const patch = dropPatch(t, col);
@@ -278,7 +291,7 @@ export function TasksBoard({ data, initialView = "grid" }: { data: GanttData; in
         }
         description={
           view === "grid"
-            ? "Follow ups, actions and info of every project. Click a cell to change it, the circle to complete a task; Open shows the whole task."
+            ? "Follow ups, actions and info of every project. Click a cell to change it (Bucket moves the task to another project), the circle to complete a task; Columns shows or hides fields."
             : "Follow ups, actions and info of every project. Drag a card to another column, tick the circle to complete it, click it for details."
         }
         actions={
@@ -361,6 +374,32 @@ export function TasksBoard({ data, initialView = "grid" }: { data: GanttData; in
             {shown.length}
             {filtered ? ` of ${allTasks.length}` : ""} {allTasks.length === 1 ? "task" : "tasks"}
           </span>
+          {view === "grid" ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" className="h-7 text-xs">
+                  <Columns3 aria-hidden /> Columns
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuLabel className="text-xs text-muted-foreground">Show columns</DropdownMenuLabel>
+                {GRID_COLUMNS.map((c) => (
+                  <DropdownMenuCheckboxItem
+                    key={c.key}
+                    checked={prefs.gridColumns.includes(c.key)}
+                    onSelect={(e) => e.preventDefault()}
+                    onCheckedChange={(on) =>
+                      update({ gridColumns: on ? [...prefs.gridColumns, c.key] : prefs.gridColumns.filter((k) => k !== c.key) })
+                    }
+                  >
+                    {c.menuLabel ?? c.label}
+                  </DropdownMenuCheckboxItem>
+                ))}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => update({ gridColumns: [...DEFAULT_GRID_COLUMNS] })}>Reset to default</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
           {view === "board" ? (
             <>
           <span>Group by</span>
@@ -397,6 +436,8 @@ export function TasksBoard({ data, initialView = "grid" }: { data: GanttData; in
           onChange={(id, patch) => api.updateTask(id, patch)}
           onOpen={setOpenId}
           summaryIds={summaryIds}
+          onMoveProject={(id, projectId) => api.moveTaskToProject(id, projectId)}
+          shown={prefs.gridColumns}
         />
       ) : (
         <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragId(null)}>
@@ -437,6 +478,8 @@ export function TasksBoard({ data, initialView = "grid" }: { data: GanttData; in
         today={meta.today}
         people={people}
         summary={openTask ? summaryIds.has(openTask.id) : false}
+        liveProjects={liveProjects}
+        onMoveProject={(projectId) => openTask && api.moveTaskToProject(openTask.id, projectId)}
         onClose={() => setOpenId(null)}
         onChange={(patch) => openTask && api.updateTask(openTask.id, patch)}
         onDelete={() => {
@@ -796,6 +839,8 @@ function TaskDialog(props: {
   people: string[];
   /** Has subtasks: start, due date and percent come from them. */
   summary: boolean;
+  liveProjects: GanttProjectDTO[];
+  onMoveProject: (projectId: string) => void;
   onClose: () => void;
   onChange: (patch: Record<string, unknown>) => void;
   onDelete: () => void;
@@ -812,6 +857,22 @@ function TaskDialog(props: {
               <DialogDescription>{props.project ? `${props.project.code} · ${props.project.name}` : "Task"}</DialogDescription>
             </DialogHeader>
             <TextBox label="Task name" value={t.item} max={TASK_LIMITS.item} onCommit={(v) => set({ item: v })} className="h-10 text-base font-semibold" />
+
+            <div>
+              <Label>Bucket</Label>
+              <Select value={t.projectId} onValueChange={(v) => v !== t.projectId && props.onMoveProject(v)}>
+                <SelectTrigger size="sm" className="h-8 w-full" aria-label="Bucket">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(props.liveProjects.some((p) => p.id === t.projectId) || !props.project ? props.liveProjects : [props.project, ...props.liveProjects]).map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.code} · {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
 
             <div className="grid grid-cols-[1fr_auto_1fr] gap-3">
               <div>
@@ -903,6 +964,13 @@ function TaskDialog(props: {
             <div>
               <Label>Latest progress</Label>
               <TextBox label="Latest progress" value={t.progress} multiline max={TASK_LIMITS.progress} onCommit={(v) => set({ progress: v })} placeholder="What happened, next steps…" />
+            </div>
+            <div className="grid grid-cols-[10rem_1fr] gap-3">
+              <DateField label="Close date" value={t.closeDate ?? undefined} today={props.today} onCommit={(d) => set({ closeDate: d ?? null })} placeholder="e.g. today" />
+              <div>
+                <Label>Closing note</Label>
+                <TextBox label="Closing note" value={t.closingNote} multiline max={TASK_LIMITS.closingNote} onCommit={(v) => set({ closingNote: v })} placeholder="How it was closed out" />
+              </div>
             </div>
 
             <div className="flex items-center justify-between border-t pt-3 text-xs text-muted-foreground">

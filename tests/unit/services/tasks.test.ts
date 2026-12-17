@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildTaskForest, allNodes } from "@/domain/gantt";
 import type { StoredTask } from "@/server/repo/types";
 import { getGanttData, getTaskHistory } from "@/server/queries/gantt";
-import { archiveTask, createTask, moveTask, restoreTaskBatch, updateTask, wbsFixesFor, writeWbsFixes } from "@/server/services/tasks";
+import { archiveTask, createTask, moveTask, moveTaskToProject, restoreTaskBatch, updateTask, wbsFixesFor, writeWbsFixes } from "@/server/services/tasks";
 import { allHistory, expectAppError, historyOfType, NOW, TODAY, world, type World } from "./_helpers";
 
 async function project(w: World, code = "C0822", over: { archived?: boolean } = {}) {
@@ -332,5 +332,40 @@ describe("getGanttData", () => {
 
     await updateTask(w.ctx(), { taskId: two.id, patch: { percent: 10 } });
     expect((await getTaskHistory(w.repo, two.id)).items.map((e) => e.type)).toEqual(["task.updated", "task.created"]);
+  });
+});
+
+describe("moveTaskToProject", () => {
+  it("moves a task with its subtasks to the end of another project, logging both projects", async () => {
+    const w = world();
+    const a = await project(w, "C0822");
+    const b = await project(w, "C0900");
+    const x = await add(w, a.id, "Design");
+    const x1 = await add(w, a.id, "Drawings", { parentId: x.id });
+    await add(w, a.id, "Install");
+    await add(w, b.id, "Survey");
+    const r = await moveTaskToProject(w.ctx(), { taskId: x.id, projectId: b.id });
+    expect(r.upserts.map((t) => t.id).sort()).toEqual([x.id, x1.id].sort());
+    expect(await outlineOf(w, a.id)).toEqual(["1 Install"]);
+    expect(await outlineOf(w, b.id)).toEqual(["1 Survey", "2 Design", "2.1 Drawings"]);
+    expect(r.wbsFixes).toEqual(expect.arrayContaining([expect.objectContaining({ wbs: "1" }), expect.objectContaining({ id: x.id, wbs: "2" })]));
+    const [h] = await historyOfType(w, "task.moved");
+    expect(h.summary).toBe('C0900 · Moved task "Design" and 1 subtask from C0822 (1) to C0900 (2)');
+    expect(h.projectId).toBe(b.id);
+  });
+
+  it("does nothing for the same project, is safe to retry, and refuses archived projects", async () => {
+    const w = world();
+    const a = await project(w, "C0822");
+    const b = await project(w, "C0900");
+    const old = await project(w, "C0100", { archived: true });
+    const x = await add(w, a.id, "Design");
+    expect(await moveTaskToProject(w.ctx(), { taskId: x.id, projectId: a.id })).toMatchObject({ upserts: [] });
+    const ctx = w.ctx();
+    await moveTaskToProject(ctx, { taskId: x.id, projectId: b.id });
+    const again = await moveTaskToProject(ctx, { taskId: x.id, projectId: b.id });
+    expect(again.upserts.map((t) => t.id)).toEqual([x.id]);
+    expect(await historyOfType(w, "task.moved")).toHaveLength(1);
+    await expectAppError(moveTaskToProject(w.ctx(), { taskId: x.id, projectId: old.id }), "VALIDATION");
   });
 });

@@ -362,6 +362,78 @@ export async function moveTask(ctx: Ctx, input: MoveTaskInput): Promise<TaskActi
 }
 
 // ---------------------------------------------------------------------------
+// Move to another project (the Tasks screen's Bucket)
+// ---------------------------------------------------------------------------
+
+export interface MoveTaskToProjectInput {
+  taskId: string;
+  /** The project (bucket) the task goes to. */
+  projectId: string;
+}
+
+/**
+ * Moves a task with its subtasks to another project, as the last top-level task there. The subtasks keep their outline
+ * under it. History `task.moved` in the new project, naming both projects. Safe to retry: a task already in the new
+ * project by this opId is answered as it is.
+ */
+export async function moveTaskToProject(ctx: Ctx, input: MoveTaskToProjectInput): Promise<TaskActionResult> {
+  const task = await requireTask(ctx, input.taskId);
+  if (task.archived) throw new AppError("VALIDATION", "This task is deleted. Restore it first.");
+  const target = await requireProject(ctx.repo, input.projectId);
+  if (task.projectId === target.id) {
+    if (task.lastOp !== ctx.opId) return NONE;
+    const there = live(await projectTasks(ctx, target.id, [task], []));
+    return { upserts: there.filter((t) => t.lastOp === ctx.opId).map(toTaskDTO), removedIds: [], wbsFixes: wbsFixesFor(target.id, there) };
+  }
+  requireLiveProject(target);
+  const source = await requireProject(ctx.repo, task.projectId);
+  requireLiveProject(source);
+
+  const fromAll = await projectTasks(ctx, source.id, [task], []);
+  const node = outline(source.id, live(fromAll)).byId.get(task.id);
+  if (!node) throw notFound("This task");
+  const branch = subtree(node).map((n) => n.task as StoredTask);
+  const ids = new Set(branch.map((t) => t.id));
+  const toAll = await projectTasks(ctx, target.id, [], []);
+  const roots = outline(target.id, live(toAll)).roots.map((n) => n.task);
+  const order = orderForPlacement(roots, roots.at(-1)?.id ?? null) ?? (roots.at(-1)?.order ?? 0) + 1;
+  const newWbs = String(roots.length + 1);
+  const more = branch.length - 1;
+
+  await appendHistory(ctx, {
+    type: EV.taskMoved,
+    summary: summaryFor(
+      target.code,
+      `Moved task ${quoted(task.item)}${more ? ` and ${more} ${more === 1 ? "subtask" : "subtasks"}` : ""} from ${source.code} (${node.wbs}) to ${target.code} (${newWbs})`,
+    ),
+    projectId: target.id,
+    oldDisplay: `${source.code} ${node.wbs}`,
+    newDisplay: `${target.code} ${newWbs}`,
+    data: {
+      taskId: task.id,
+      taskIds: [...ids],
+      item: task.item,
+      oldProjectId: source.id,
+      projectId: target.id,
+      oldWbs: node.wbs,
+      newWbs,
+      oldParentId: node.parent?.task.id ?? null,
+    },
+  });
+  // Subtasks first, the task itself last: a retry finds the task still in the old project and finishes the move.
+  const subs = await settleAll(
+    branch.filter((t) => t.id !== task.id).map((t) => () => ctx.repo.tasks.update(t.id, { projectId: target.id, lastOp: ctx.opId })),
+  );
+  const moved = await ctx.repo.tasks.update(task.id, { projectId: target.id, parentId: null, order, lastModified: ctx.now, lastOp: ctx.opId });
+  const upserts = [moved, ...subs];
+  return {
+    upserts: upserts.map(toTaskDTO),
+    removedIds: [],
+    wbsFixes: [...wbsFixesFor(source.id, fromAll.filter((t) => !ids.has(t.id))), ...wbsFixesFor(target.id, [...new Map([...toAll, ...upserts].map((t) => [t.id, t])).values()])],
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Delete (archive) and restore
 // ---------------------------------------------------------------------------
 

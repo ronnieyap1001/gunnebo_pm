@@ -33,6 +33,7 @@ import {
   createTaskAction,
   loadGanttAction,
   moveTaskAction,
+  moveTaskToProjectAction,
   restoreTasksAction,
   updateTaskAction,
 } from "@/app/(app)/gantt/actions";
@@ -301,6 +302,34 @@ export function createGanttApi({ store, today }: GanttApiDeps) {
     });
   }
 
+  /** Moves a task (and its subtasks) to another project, as its last top-level task (the Tasks screen's Bucket). */
+  function moveTaskToProject(taskId: string, projectId: string): void {
+    const t = task(taskId);
+    if (!t || t.projectId === projectId) return;
+    const m0 = state().tasks;
+    const node = buildTaskForest(Object.values(m0).filter((x) => x.projectId === t.projectId)).get(t.projectId)?.byId.get(t.id);
+    const ids = new Set((node ? subtree(node).map((n) => n.task.id) : [t.id]));
+    const roots = siblingsIn(m0, projectId, null);
+    const order = (roots.at(-1)?.order ?? 0) + 1;
+    void run({
+      projectId: t.projectId,
+      optimistic: (m) => {
+        const out: Record<string, Task> = { ...m };
+        for (const id of ids) {
+          const k = resolveId(id);
+          if (!out[k]) continue;
+          out[k] = id === t.id ? { ...out[k], projectId, parentId: null, order, lastModified: nowIso() } : { ...out[k], projectId };
+        }
+        return out;
+      },
+      call: (op) => {
+        const tid = resolveId(taskId);
+        if (isTempId(tid)) return unsaved();
+        return moveTaskToProjectAction(op, { taskId: tid, projectId });
+      },
+    });
+  }
+
   /** Deletes a task and its subtasks (archived in Notion; Undo for a few seconds, Archive screen after that). */
   function archiveTask(taskId: string, label: { wbs: string }): void {
     const t = task(taskId);
@@ -365,6 +394,7 @@ export function createGanttApi({ store, today }: GanttApiDeps) {
     createTask,
     updateTask,
     moveTask,
+    moveTaskToProject,
     archiveTask,
     restore,
     /** Writes not answered yet. */
