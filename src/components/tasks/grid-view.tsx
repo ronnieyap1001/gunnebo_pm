@@ -18,10 +18,10 @@ import type { Task, Ymd } from "@/domain/types";
 import type { GanttProjectDTO } from "@/server/queries";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { COLUMN_BY_KEY, type ColKey } from "@/components/gantt/columns";
 import { CellEditor } from "@/components/gantt/editors";
+import { ProjectPicker } from "./project-picker";
 import { initials, PRIORITY_DOT, ROLLED_UP_HINT, TASK_TYPE_STYLE } from "./board-model";
 
 type CellKey = "item" | "start" | "closeDate" | "target" | "actionBy" | "status" | "percent" | "progress" | "closingNote" | "note" | "baselineRevision" | "version" | "dateAdded";
@@ -73,7 +73,7 @@ export interface TaskGridProps {
   today: Ymd;
   people: string[];
   projectById: Map<string, GanttProjectDTO>;
-  liveProjects: GanttProjectDTO[];
+  bucketProjects: GanttProjectDTO[];
   defaultProject: string | null;
   onAdd: (item: string, projectId: string) => string | null;
   onChange: (taskId: string, patch: Record<string, unknown>) => void;
@@ -187,22 +187,11 @@ function GridRow(
     switch (col.key) {
       case "bucket":
         return (
-          <MenuCell
-            label={`Bucket of "${t.item}"`}
-            title={project ? `${project.code} · ${project.name}` : undefined}
-            trigger={<span className="truncate">{project?.code}</span>}
-            options={(props.liveProjects.some((p) => p.id === t.projectId) || !project ? props.liveProjects : [project, ...props.liveProjects]).map((p) => ({
-              value: p.id,
-              node: (
-                <span className="truncate">
-                  <span className="font-medium">{p.code}</span> · {p.name}
-                </span>
-              ),
-            }))}
-            value={t.projectId}
-            wide
-            onPick={(v) => v !== t.projectId && props.onMoveProject(t.id, v)}
-          />
+          <div role="cell" className="flex min-w-0 items-stretch">
+            <ProjectPicker projects={props.bucketProjects} value={t.projectId} onPick={(v) => props.onMoveProject(t.id, v)} label={`Bucket of "${t.item}"`}>
+              {project?.code}
+            </ProjectPicker>
+          </div>
         );
       case "priority":
         return (
@@ -348,8 +337,6 @@ function TypeLabel({ type }: { type: string }) {
 function MenuCell(props: {
   label: string;
   title?: string;
-  /** A wider menu that scrolls (long lists such as projects). */
-  wide?: boolean;
   trigger: React.ReactNode;
   options: { value: string; node: React.ReactNode }[];
   value: string;
@@ -368,7 +355,7 @@ function MenuCell(props: {
             {props.trigger}
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className={props.wide ? "max-h-80 w-72 overflow-y-auto" : "w-40"}>
+        <DropdownMenuContent align="start" className="w-40">
           {props.options.map((o) => (
             <DropdownMenuItem key={o.value || "~none"} onSelect={() => props.onPick(o.value)} className={cn("text-[13px]", o.value === props.value && "bg-accent/60")}>
               {o.node}
@@ -384,8 +371,8 @@ function AddRow(props: GridProps) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [projectId, setProjectId] = useState<string>(() => {
-    if (props.defaultProject && props.liveProjects.some((p) => p.id === props.defaultProject)) return props.defaultProject;
-    return props.liveProjects[0]?.id ?? "";
+    if (props.defaultProject && props.bucketProjects.some((p) => p.id === props.defaultProject)) return props.defaultProject;
+    return props.bucketProjects[0]?.id ?? "";
   });
   const submit = () => {
     const item = text.trim();
@@ -398,18 +385,9 @@ function AddRow(props: GridProps) {
   };
   const bucketShown = props.cols.some((c) => c.key === "bucket");
   const bucket = (
-    <Select value={projectId} onValueChange={setProjectId}>
-      <SelectTrigger size="sm" className="h-7 w-full border-0 text-xs shadow-none" aria-label="Bucket (project) of the new task">
-        <SelectValue placeholder="Bucket" />
-      </SelectTrigger>
-      <SelectContent>
-        {props.liveProjects.map((p) => (
-          <SelectItem key={p.id} value={p.id}>
-            {p.code} · {p.name}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <ProjectPicker projects={props.bucketProjects} value={projectId || null} onPick={setProjectId} label="Bucket (project) of the new task" field className="h-7 border-0 px-2 text-xs shadow-none">
+      {props.bucketProjects.find((p) => p.id === projectId)?.code}
+    </ProjectPicker>
   );
   if (!open) {
     return (

@@ -56,6 +56,7 @@ import {
   type GroupBy,
 } from "./board-model";
 import { DEFAULT_GRID_COLUMNS, GRID_COLUMNS, isGridColKey, TaskGrid, type GridColKey } from "./grid-view";
+import { ProjectPicker } from "./project-picker";
 
 const PREFS_KEY = "gpm.tasks.board.v1";
 
@@ -211,7 +212,8 @@ export function TasksBoard({ data, initialView = "grid" }: { data: GanttData; in
     }
     return [...m.values()].sort((a, b) => a.localeCompare(b, "en-GB", { sensitivity: "base" }));
   }, [meta.people, taskList]);
-  const liveProjects = useMemo(() => meta.projects.filter((p) => p.status === "ACTIVE" || p.status === "ON_HOLD"), [meta.projects]);
+  /** Buckets to pick: every project that is not archived (a closed project can still have tasks to do). */
+  const bucketProjects = meta.projects;
   const late = useMemo(() => allTasks.filter((t) => isOverdue(t, meta.today)).length, [allTasks, meta.today]);
 
   const openTask = openId ? taskList.find((t) => t.id === openId) : undefined;
@@ -430,7 +432,7 @@ export function TasksBoard({ data, initialView = "grid" }: { data: GanttData; in
           today={meta.today}
           people={people}
           projectById={projectById}
-          liveProjects={liveProjects}
+          bucketProjects={bucketProjects}
           defaultProject={prefs.filters.projects.length === 1 ? prefs.filters.projects[0] : prefs.lastProject}
           onAdd={(item, projectId) => addTask({ key: "grid", label: "Tasks", patch: null, tasks: [], done: [] }, item, projectId)}
           onChange={(id, patch) => api.updateTask(id, patch)}
@@ -449,7 +451,7 @@ export function TasksBoard({ data, initialView = "grid" }: { data: GanttData; in
                 groupBy={prefs.groupBy}
                 today={meta.today}
                 projectById={projectById}
-                liveProjects={liveProjects}
+                bucketProjects={bucketProjects}
                 defaultProject={prefs.filters.projects.length === 1 ? prefs.filters.projects[0] : prefs.lastProject}
                 adding={adding === col.key}
                 onAddOpen={(on) => setAdding(on ? col.key : null)}
@@ -478,7 +480,7 @@ export function TasksBoard({ data, initialView = "grid" }: { data: GanttData; in
         today={meta.today}
         people={people}
         summary={openTask ? summaryIds.has(openTask.id) : false}
-        liveProjects={liveProjects}
+        bucketProjects={bucketProjects}
         onMoveProject={(projectId) => openTask && api.moveTaskToProject(openTask.id, projectId)}
         onClose={() => setOpenId(null)}
         onChange={(patch) => openTask && api.updateTask(openTask.id, patch)}
@@ -501,7 +503,7 @@ function Column(props: {
   groupBy: GroupBy;
   today: Ymd;
   projectById: Map<string, GanttProjectDTO>;
-  liveProjects: GanttProjectDTO[];
+  bucketProjects: GanttProjectDTO[];
   defaultProject: string | null;
   adding: boolean;
   onAddOpen: (on: boolean) => void;
@@ -537,7 +539,7 @@ function Column(props: {
       </header>
       {props.adding ? (
         <AddCard
-          liveProjects={props.liveProjects}
+          bucketProjects={props.bucketProjects}
           fixedProject={col.projectId ? props.projectById.get(col.projectId) : undefined}
           defaultProject={props.defaultProject}
           onAdd={props.onAdd}
@@ -581,7 +583,7 @@ function Column(props: {
 }
 
 function AddCard(props: {
-  liveProjects: GanttProjectDTO[];
+  bucketProjects: GanttProjectDTO[];
   fixedProject?: GanttProjectDTO;
   defaultProject: string | null;
   onAdd: (item: string, projectId: string) => string | null;
@@ -590,8 +592,8 @@ function AddCard(props: {
   const [text, setText] = useState("");
   const [projectId, setProjectId] = useState<string>(() => {
     if (props.fixedProject) return props.fixedProject.id;
-    if (props.defaultProject && props.liveProjects.some((p) => p.id === props.defaultProject)) return props.defaultProject;
-    return props.liveProjects[0]?.id ?? "";
+    if (props.defaultProject && props.bucketProjects.some((p) => p.id === props.defaultProject)) return props.defaultProject;
+    return props.bucketProjects[0]?.id ?? "";
   });
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => ref.current?.focus(), []);
@@ -626,18 +628,7 @@ function AddCard(props: {
         className="h-8"
       />
       {props.fixedProject ? null : (
-        <Select value={projectId} onValueChange={setProjectId}>
-          <SelectTrigger size="sm" className="h-8 w-full text-xs" aria-label="Project">
-            <SelectValue placeholder="Project" />
-          </SelectTrigger>
-          <SelectContent>
-            {props.liveProjects.map((p) => (
-              <SelectItem key={p.id} value={p.id}>
-                {p.code} · {p.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <ProjectPicker projects={props.bucketProjects} value={projectId || null} onPick={setProjectId} label="Project of the new task" field className="text-xs" />
       )}
       <div className="flex gap-2">
         <Button size="sm" className="h-7 flex-1" onClick={submit} disabled={!text.trim()}>
@@ -839,7 +830,7 @@ function TaskDialog(props: {
   people: string[];
   /** Has subtasks: start, due date and percent come from them. */
   summary: boolean;
-  liveProjects: GanttProjectDTO[];
+  bucketProjects: GanttProjectDTO[];
   onMoveProject: (projectId: string) => void;
   onClose: () => void;
   onChange: (patch: Record<string, unknown>) => void;
@@ -860,18 +851,7 @@ function TaskDialog(props: {
 
             <div>
               <Label>Bucket</Label>
-              <Select value={t.projectId} onValueChange={(v) => v !== t.projectId && props.onMoveProject(v)}>
-                <SelectTrigger size="sm" className="h-8 w-full" aria-label="Bucket">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {(props.liveProjects.some((p) => p.id === t.projectId) || !props.project ? props.liveProjects : [props.project, ...props.liveProjects]).map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.code} · {p.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <ProjectPicker projects={props.bucketProjects} value={t.projectId} onPick={props.onMoveProject} label="Bucket" field />
             </div>
 
             <div className="grid grid-cols-[1fr_auto_1fr] gap-3">
