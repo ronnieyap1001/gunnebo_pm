@@ -41,6 +41,8 @@ export interface ValueEditorProps {
   autoFocus?: boolean;
   /** Smaller layout for table cells / popovers. */
   compact?: boolean;
+  /** Long text starts two lines high and leaves out the "Saves when…" line (forms with many boxes). */
+  dense?: boolean;
   /** Shown when a Dropdown / Multiple has no choices (default: points to the Milestone Library). */
   emptyChoicesHint?: React.ReactNode;
   /** Accessible name of the input (screen readers), e.g. the milestone's name. Default: the field type. */
@@ -498,7 +500,7 @@ function TextEditor({ value, onCommit, disabled, autoFocus, label }: ValueEditor
   );
 }
 
-function LongTextEditor({ value, onCommit, disabled, autoFocus, label }: ValueEditorProps) {
+function LongTextEditor({ value, onCommit, disabled, autoFocus, dense, label }: ValueEditorProps) {
   const committed = (value as TextValue | null)?.text ?? "";
   const [text, setText] = useState(committed);
   useEffect(() => setText(committed), [committed]);
@@ -517,13 +519,13 @@ function LongTextEditor({ value, onCommit, disabled, autoFocus, label }: ValueEd
             commit();
           }
         }}
-        rows={5}
+        rows={dense ? 2 : 5}
         aria-label={label ?? "Text"}
-        className="field-sizing-content min-h-24 text-sm"
+        className={cn("field-sizing-content text-sm", dense ? "min-h-14" : "min-h-24")}
         disabled={disabled}
         autoFocus={autoFocus}
       />
-      <p className="text-[11px] text-muted-foreground">Saves when you click away, or with Ctrl+Enter.</p>
+      {dense ? null : <p className="text-[11px] text-muted-foreground">Saves when you click away, or with Ctrl+Enter.</p>}
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { SortableContext, arrayMove, verticalListSortingStrategy } from "@dnd-ki
 import { toast } from "sonner";
 import { Archive, ArchiveRestore, ChevronRight, Info, Lock, MoreHorizontal, Pencil, Search, X } from "lucide-react";
 import type { Choice, FieldConfig, FieldType } from "@/domain/types";
+import { CHARTER_SECTION_LABELS } from "@/domain/charter";
 import { FIELD_TYPE_META } from "@/domain/fieldTypes";
 import type { ProjectFieldRow } from "@/server/queries";
 import { newOpId } from "@/lib/write-queue";
@@ -459,7 +460,8 @@ export function FieldsTab({
         <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-1.5 text-xs text-muted-foreground">
           <Info className="size-3.5 shrink-0" aria-hidden />
           <span className="min-w-0 flex-1">
-            The details every project has, besides Code, Name and Status. Changes show in all projects straight away.
+            The details every project has, besides Code, Name and Status. Fields marked Charter are filled in on the project&apos;s Charter tab.
+            Changes show in all projects straight away.
           </span>
         </div>
 
@@ -658,6 +660,11 @@ const FieldRowView = memo(function FieldRowView({
               />
             </div>
             {system && !editing ? <SystemBadge /> : null}
+            {row.config.charter && !editing ? (
+              <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-[11px] font-medium text-muted-foreground" title={CHARTER_SECTION_LABELS[row.config.charter]}>
+                Charter
+              </Badge>
+            ) : null}
           </div>
         </Td>
         <Td className="px-1" stop>

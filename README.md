@@ -72,6 +72,7 @@ the link of the right page and tick **Production** only. Preview versions always
 | Plan tasks for many projects on one schedule | **Gantt** (see below) |
 | Work on one project | **Projects**, then click the project. Click a box to set its value, add a note, a link or a file |
 | See a project as a table | On the project page, choose **List** |
+| Write the project charter (optional) | On the project page, choose **Charter** (see below) |
 | Change the master list of milestones or their choices | **Milestone Library** |
 | Change the standard flow (arrows, branches) | **Template Flow** |
 | Bring template changes into a project | On the project, **⋯ → Sync from template**, or **Template Flow → Sync all projects** |
@@ -83,6 +84,24 @@ Colours: grey = not started, blue = in progress, amber = waiting on others, red 
 faded and dashed = not applicable.
 
 Press **?** anywhere to see keyboard shortcuts. **Ctrl+K** (or **⌘K** on a Mac) opens quick search.
+
+## The Project Charter
+
+The charter is an optional first milestone, before *Enquiry / RFQ received*. To add it, open **Template Flow** and
+click **Add Project Charter**, then **Sync all projects** to give it to the projects you already have. New projects
+start with it.
+
+On the project page, **Charter** shows one form: project, purpose, scope, key milestones, budget, risks, people and
+approval. The project details and the milestone dates in it are the same data as in **Edit details** and in the flow,
+so nothing is typed twice. The other fields (23 of them) exist only in the charter. Every change saves by itself.
+
+- **Not compulsory:** while nobody starts it, it doesn't count in the progress and never holds up the milestones after
+  it. For a project that needs no charter, leave it empty or pick **Not required**.
+- **Change the fields:** in **Settings → Milestone Library → Project fields**, add, rename or archive fields.
+  **Filled in under** decides whether a field is in Project details or under a heading of the charter.
+- **Send it to someone:** **⋯ → Export to Excel** has a **Project Charter** sheet.
+- **Other optional milestones:** every milestone has an **Optional** switch in the Milestone Library and in Template
+  Flow. Projects get the change when you Sync them.
 
 ## The Gantt
 

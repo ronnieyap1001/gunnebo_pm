@@ -5,7 +5,9 @@
 import { z } from "zod";
 import { FIELD_TYPE_META } from "./fieldTypes";
 import { SLUG_PATTERN } from "./slug";
+import { cleanConfig } from "./fieldConfig";
 import {
+  CHARTER_SECTIONS,
   FIELD_TYPES,
   STATES,
   type Choice,
@@ -83,7 +85,11 @@ const choiceSchema = z.object({
   archived: z.boolean().optional(),
 });
 
-const configSchema = z.object({ unit: text.optional() });
+const configSchema = z.object({
+  unit: text.optional(),
+  optional: z.boolean().optional(),
+  charter: z.enum(CHARTER_SECTIONS).optional(),
+});
 const positionSchema = z.object({ x: z.number(), y: z.number() });
 
 const milestoneSchema = z.object({
@@ -355,8 +361,8 @@ function copyChoice(c: Choice): Choice {
 }
 
 function copyConfig(config: FieldConfig | undefined): FieldConfig | undefined {
-  const unit = config?.unit?.trim();
-  return unit ? { unit } : undefined;
+  const clean = cleanConfig(config);
+  return Object.keys(clean).length ? clean : undefined;
 }
 
 const byOrder = <T extends { order: number }>(a: T, b: T) => a.order - b.order;

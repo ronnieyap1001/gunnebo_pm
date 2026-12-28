@@ -7,7 +7,7 @@
  * browser never has to guess derived values such as flow order or the "current" milestones.
  */
 import { z } from "zod";
-import { FIELD_TYPES, NODE_FLAGS, PROJECT_STATUSES, STATES, type Flow, type FlowEdge } from "@/domain/types";
+import { FIELD_TYPES, NODE_FLAGS, PROJECT_STATUSES, STATES, type FieldConfig, type Flow, type FlowEdge } from "@/domain/types";
 import { fail, type ActionResult } from "@/lib/action-result";
 import { runAction, runQuery } from "@/server/actions/run";
 import {
@@ -73,7 +73,7 @@ const ChoiceSchema = z.object({
   state: z.enum(STATES).optional(),
   archived: z.boolean().optional(),
 });
-const ConfigSchema = z.object({ unit: z.string().max(200).optional() });
+const ConfigSchema = z.object({ unit: z.string().max(200).optional(), optional: z.boolean().optional() });
 
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   const r = schema.safeParse(input);
@@ -254,7 +254,7 @@ export async function updateStepDefinitionAction(
   opId: string,
   input: {
     stepId: string;
-    patch: { name?: string; description?: string; fieldType?: string; choices?: unknown[]; config?: { unit?: string } };
+    patch: { name?: string; description?: string; fieldType?: string; choices?: unknown[]; config?: FieldConfig };
     expectedRev: number;
     clearValue?: boolean;
   },

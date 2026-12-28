@@ -118,11 +118,11 @@ export function editorReducer(s: EditorState, op: EditorOp): EditorState {
 /** "Dropdown · 5 choices", "Number · pcs", "Date". */
 export function typeLineOf(row: Pick<MilestoneRow, "fieldType" | "fieldTypeLabel" | "choices" | "config">): string {
   const meta = FIELD_TYPE_META[row.fieldType];
-  const label = row.fieldTypeLabel || meta?.label || row.fieldType;
+  const parts = [row.fieldTypeLabel || meta?.label || row.fieldType];
   if (meta?.hasChoices) {
     const n = row.choices.filter((c) => !c.archived).length;
-    return `${label} · ${n === 0 ? "no choices yet" : `${n} choice${n === 1 ? "" : "s"}`}`;
-  }
-  if (row.fieldType === "NUMBER" && row.config?.unit) return `${label} · ${row.config.unit}`;
-  return label;
+    parts.push(n === 0 ? "no choices yet" : `${n} choice${n === 1 ? "" : "s"}`);
+  } else if (row.fieldType === "NUMBER" && row.config?.unit) parts.push(row.config.unit);
+  if (row.config?.optional) parts.push("optional");
+  return parts.join(" · ");
 }

@@ -15,7 +15,7 @@ function one(v: string | string[] | undefined): string | null {
   return typeof v === "string" && v.length > 0 && v.length <= 200 ? v : null;
 }
 
-const VIEWS: ProjectViewMode[] = ["list", "flow", "history"];
+const VIEWS: ProjectViewMode[] = ["list", "flow", "charter", "history"];
 
 /** One read per request, shared by the title and the page; `readAt` is taken before the read starts. */
 const load = cache(async (id: string) => {

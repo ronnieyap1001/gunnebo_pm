@@ -2,6 +2,7 @@ import "server-only";
 /**
  * Read models for the Milestone Library and the Template Flow.
  */
+import { CHARTER_MILESTONE_KEY } from "@/domain/charter";
 import { FIELD_TYPE_META } from "@/domain/fieldTypes";
 import { isActiveEdge, predecessorsOf, successorsOf } from "@/domain/graph";
 import { stableStringify } from "@/domain/syncPlan";
@@ -170,6 +171,8 @@ export interface TemplateView {
   /** Active milestones without any arrow (the info strip lists them). */
   unconnected: string[];
   archivedCount: number;
+  /** Whether the template has the Project Charter milestone (archived: it can be restored from the Archive). */
+  charter: "active" | "archived" | "missing";
   /** Non-archived projects (the editor says "used in N projects"). */
   projectCount: number;
 }
@@ -182,6 +185,7 @@ export async function getTemplateView(repo: Repo, deps?: ReadDeps): Promise<Temp
   const edges = template.flow.edges.filter((e) => isActiveEdge(e) && ids.has(e.from) && ids.has(e.to));
   const nodes: Record<string, Position> = {};
   for (const id of ids) if (template.flow.nodes[id]) nodes[id] = template.flow.nodes[id];
+  const isCharter = (m: MilestoneRow) => m.key === CHARTER_MILESTONE_KEY;
   const connected = new Set(edges.flatMap((e) => [e.from, e.to]));
   return {
     milestones: active,
@@ -189,6 +193,7 @@ export async function getTemplateView(repo: Repo, deps?: ReadDeps): Promise<Temp
     revision: template.revision,
     unconnected: active.filter((m) => !connected.has(m.id)).map((m) => m.id),
     archivedCount: archived.length,
+    charter: active.some(isCharter) ? "active" : archived.some(isCharter) ? "archived" : "missing",
     projectCount: projects.filter((p) => !p.archived).length,
   };
 }

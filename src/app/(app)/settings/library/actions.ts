@@ -6,7 +6,7 @@
  * The opId comes from the browser; a retry with the same opId is safe (services are idempotent per opId).
  */
 import { z } from "zod";
-import { FIELD_TYPES, STATES } from "@/domain/types";
+import { CHARTER_SECTIONS, FIELD_TYPES, STATES } from "@/domain/types";
 import type { ActionResult } from "@/lib/action-result";
 import { runAction } from "@/server/actions/run";
 import { TAGS } from "@/server/queries/tags";
@@ -39,7 +39,11 @@ const ChoiceSchema = z.object({
   archived: z.boolean().optional(),
 });
 const Choices = z.array(ChoiceSchema).max(200);
-const ConfigSchema = z.object({ unit: z.string().max(200).optional() });
+const ConfigSchema = z.object({
+  unit: z.string().max(200).optional(),
+  optional: z.boolean().optional(),
+  charter: z.enum(CHARTER_SECTIONS).optional(),
+});
 
 const NewMilestone = z.object({ name: z.string().max(2000), fieldType: FieldTypeSchema });
 const MilestonePatchSchema = z.object({

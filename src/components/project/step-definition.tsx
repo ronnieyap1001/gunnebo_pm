@@ -34,6 +34,12 @@ export function StepDefinition({ step }: { step: StepView }) {
               <dd>{step.config.unit}</dd>
             </>
           ) : null}
+          {step.config.optional ? (
+            <>
+              <dt className="text-muted-foreground">Optional</dt>
+              <dd>Yes: it counts once someone starts it</dd>
+            </>
+          ) : null}
           {step.description ? (
             <>
               <dt className="text-muted-foreground">Description</dt>

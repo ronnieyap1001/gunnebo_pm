@@ -57,6 +57,10 @@ Template = milestones (Repo) + Settings `template.flow` (Flow keyed by milestone
   AppError naming the blocking projects), `archiveProjectField` / `restoreProjectField` (system fields cannot be
   archived). When a Customer / Project type choice is added, the Notion select mirror gets the option (repo handles it).
 
+Settings of a definition (`config`, see `FieldConfig`): `unit` (numbers); `optional` (milestones and steps: left out of
+progress and of the current milestones until started, and see-through for the milestones after it); `charter` (project
+fields: the Project Charter heading it is filled in under). `cleanConfig` keeps only those.
+
 ## Projects (`projects.ts`)
 
 - `startCreateProject(ctx, { code, name, status, details })` → `{ projectId, total }`: code trimmed + upper-cased,

@@ -55,6 +55,8 @@ export interface DefinitionEditorProps {
   onApplyChoicesTo?: (targetIds: string[]) => void;
   /** Dropdown choices carry a state (milestones and steps). False for project fields. */
   withStates?: boolean;
+  /** Show the "Optional" switch (default: the same as withStates, so milestones and steps only). */
+  withOptional?: boolean;
   /** Allowed field types (project fields exclude File). */
   fieldTypes?: readonly FieldType[];
   readOnly?: boolean;
@@ -101,6 +103,7 @@ export function DefinitionEditor({
   others = [],
   onApplyChoicesTo,
   withStates = true,
+  withOptional = withStates,
   fieldTypes = FIELD_TYPES,
   readOnly,
   typeLocked,
@@ -268,6 +271,24 @@ export function DefinitionEditor({
 
       {meta.hasChoices && twins.length && onApplyChoicesTo ? (
         <ApplyToOthers twins={twins} onApply={onApplyChoicesTo} disabled={readOnly} />
+      ) : null}
+
+      {withOptional ? (
+        <div className="flex items-start justify-between gap-3 rounded-md border p-3">
+          <div className="space-y-0.5">
+            <Label htmlFor="def-optional">Optional</Label>
+            <p id="def-optional-help" className="text-xs text-muted-foreground">
+              Until someone starts it, it doesn&apos;t count in the progress and never holds up the milestones after it.
+            </p>
+          </div>
+          <Switch
+            id="def-optional"
+            aria-describedby="def-optional-help"
+            checked={def.config.optional === true}
+            disabled={readOnly}
+            onCheckedChange={(on) => onSave({ config: { ...def.config, optional: on || undefined } })}
+          />
+        </div>
       ) : null}
 
       {withDescription ? (

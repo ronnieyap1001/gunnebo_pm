@@ -2,9 +2,10 @@ import "server-only";
 /**
  * Validation shared by milestones, project-only steps and project fields: field types, choice lists and config.
  */
+import { cleanConfig } from "@/domain/fieldConfig";
 import { FIELD_TYPE_META, isFieldType } from "@/domain/fieldTypes";
 import { slugify } from "@/domain/slug";
-import { STATES, type Choice, type FieldConfig, type FieldType, type State } from "@/domain/types";
+import { CHARTER_SECTIONS, STATES, type Choice, type FieldConfig, type FieldType, type State } from "@/domain/types";
 import { AppError, MAX_NAME_LENGTH } from "./context";
 
 /** A choice as sent by the UI: `id` only for existing choices (new ones get a slug of the label). */
@@ -101,12 +102,18 @@ export function withDefaultStates(choices: Choice[]): Choice[] {
 export function prepareConfig(raw: unknown): FieldConfig {
   if (raw === undefined || raw === null) return {};
   if (typeof raw !== "object" || Array.isArray(raw)) throw new AppError("VALIDATION", "Settings must be an object.");
-  const unit = (raw as FieldConfig).unit;
-  if (unit === undefined || unit === null) return {};
-  if (typeof unit !== "string") throw new AppError("VALIDATION", "The unit must be text.");
-  const u = unit.trim();
-  if (u.length > 40) throw new AppError("VALIDATION", "The unit is too long (maximum 40 characters).");
-  return u ? { unit: u } : {};
+  const { unit, optional, charter } = raw as FieldConfig;
+  if (unit !== undefined && unit !== null) {
+    if (typeof unit !== "string") throw new AppError("VALIDATION", "The unit must be text.");
+    if (unit.trim().length > 40) throw new AppError("VALIDATION", "The unit is too long (maximum 40 characters).");
+  }
+  if (optional !== undefined && optional !== null && typeof optional !== "boolean") {
+    throw new AppError("VALIDATION", "Optional must be on or off.");
+  }
+  if (charter !== undefined && charter !== null && !(CHARTER_SECTIONS as readonly unknown[]).includes(charter)) {
+    throw new AppError("VALIDATION", "Pick one of the Project Charter headings.");
+  }
+  return cleanConfig(raw as FieldConfig);
 }
 
 export function hasChoices(t: FieldType): boolean {

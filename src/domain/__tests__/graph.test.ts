@@ -192,7 +192,33 @@ describe("currentNodeIds (N/A is see-through)", () => {
   });
 });
 
+describe("currentNodeIds with optional milestones", () => {
+  const edges = [e("charter>a"), e("a>b")];
+  const nodes = ["charter", "a", "b"];
+  const optional = new Set(["charter"]);
+  it.each([
+    ["not started: it is skipped, the next milestone is current", "NOT_STARTED", "NOT_STARTED", ["a"]],
+    ["started: it is current together with the next one", "IN_PROGRESS", "NOT_STARTED", ["charter", "a"]],
+    ["blocked: it still doesn't hold up the next one", "BLOCKED", "NOT_STARTED", ["charter", "a"]],
+    ["done", "DONE", "NOT_STARTED", ["a"]],
+    ["never started, next one done", "NOT_STARTED", "DONE", ["b"]],
+  ] as const)("%s", (_name, charter, a, expected) => {
+    expect(currentNodeIds(nodes, { charter, a, b: "NOT_STARTED" }, edges, optional)).toEqual(expected);
+  });
+
+  it("in the middle of the flow it still passes on what comes before it", () => {
+    const states: Record<string, State> = { a: "IN_PROGRESS", opt: "NOT_STARTED", b: "NOT_STARTED" };
+    expect(currentNodeIds(["a", "opt", "b"], states, [e("a>opt"), e("opt>b")], new Set(["opt"]))).toEqual(["a"]);
+  });
+});
+
 describe("computeProgress", () => {
+  it("leaves out optional milestones nobody started, but still counts their state", () => {
+    const p = computeProgress(["NOT_STARTED", "DONE", "NOT_STARTED"], 1);
+    expect(p).toMatchObject({ done: 1, applicable: 2, pct: 50 });
+    expect(p.counts.NOT_STARTED).toBe(2);
+  });
+
   it.each([
     { states: [] as State[], done: 0, applicable: 0, pct: 0 },
     { states: ["NOT_APPLICABLE", "NOT_APPLICABLE"] as State[], done: 0, applicable: 0, pct: 0 },

@@ -4,6 +4,7 @@ import "server-only";
  * seed". Before an import or reset the current template is saved as a History row `template.snapshot`.
  * Projects change only when they are synced.
  */
+import { withCharter } from "@/domain/charter";
 import { importTempId, planTemplateImport, type ImportPlan } from "@/domain/importPlan";
 import { seedTemplateFile } from "@/domain/seed";
 import { remapFlow } from "@/domain/snapshot";
@@ -361,6 +362,17 @@ export async function startImport(
   }
   await saveJob(ctx.repo, job, { creates: true });
   return { total: job.total, summary: plan.summary };
+}
+
+/**
+ * Adds the Project Charter to the template: an optional first milestone and the project fields it collects. Runs as
+ * an import of the current template plus the charter, so it is resumable, restores an archived charter and leaves
+ * everything else as it is. Projects get the milestone when they are synced.
+ */
+export async function startAddCharter(ctx: Ctx): Promise<{ total: number; summary: ImportPlan["summary"] }> {
+  const existing = await loadJob<ImportJob>(ctx.repo, ctx.opId);
+  if (existing?.kind === "import") return { total: existing.total, summary: existing.plan.summary };
+  return startImport(ctx, withCharter(await exportTemplate(ctx.repo, ctx.now)), { reason: "import" });
 }
 
 /** Loads the 64 seed milestones and the default project fields through the importer. */

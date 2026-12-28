@@ -16,6 +16,8 @@ export interface ProjectExportInput {
     /** e.g. "25 Oct 2026, 10:30 (Asia/Singapore)". */
     exportedAt: string;
   };
+  /** The Project Charter by heading (null when the project's flow doesn't have one). */
+  charter: { status: string; sections: { title: string; rows: { label: string; value: string }[] }[] } | null;
   steps: {
     seq: number;
     name: string;
@@ -87,6 +89,21 @@ export async function buildProjectXlsx(input: ProjectExportInput): Promise<Buffe
     [text("Exported"), text(p.exportedAt)],
   ];
 
+  const charter: SheetData | null = input.charter && [
+    [{ value: `Project Charter: ${p.code} · ${p.name}`, fontWeight: "bold", fontSize: 14 }],
+    [text("Status"), text(input.charter.status)],
+    ...input.charter.sections.flatMap((s): Row[] => [
+      [null],
+      header([s.title, ""]),
+      ...s.rows.map((r): Row => [
+        { value: r.label, alignVertical: "top" },
+        r.value ? { value: r.value, type: String, wrap: true, alignVertical: "top" } : null,
+      ]),
+    ]),
+    [null],
+    [text("Exported"), text(p.exportedAt)],
+  ];
+
   const milestones: SheetData = [
     header(["#", "Milestone", "Type", "Value", "State", "Flag", "Current", "Comes after", "Last changed", "Latest note", "Links & files"]),
     ...input.steps.map(
@@ -124,6 +141,7 @@ export async function buildProjectXlsx(input: ProjectExportInput): Promise<Buffe
 
   const result = writeXlsxFile([
     { data: summary, sheet: "Summary", columns: [{ width: 26 }, { width: 60 }] },
+    ...(charter ? [{ data: charter, sheet: "Project Charter", columns: [{ width: 34 }, { width: 90 }] }] : []),
     {
       data: milestones,
       sheet: "Milestones",

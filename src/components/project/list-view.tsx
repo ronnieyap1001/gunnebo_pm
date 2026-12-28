@@ -475,6 +475,7 @@ function Row({
           >
             {s.name}
           </button>
+          {s.config.optional ? <span className="shrink-0 text-xs text-muted-foreground">optional</span> : null}
           {s.projectOnly ? (
             <span title="Project-only step" className="shrink-0 rounded-sm border px-0.5 text-[9px] font-semibold leading-none text-muted-foreground">
               P

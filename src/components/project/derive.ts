@@ -5,7 +5,7 @@
  */
 import { FIELD_TYPE_META } from "@/domain/fieldTypes";
 import { formatValue } from "@/domain/format";
-import { computeProgress, currentNodeIds, flowOrder, isActiveEdge, predecessorsOf, successorsOf } from "@/domain/graph";
+import { computeProgress, currentNodeIds, flowOrder, isActiveEdge, isSkippedOptional, predecessorsOf, successorsOf } from "@/domain/graph";
 import { deriveState, describeReason, STATE_META } from "@/domain/state";
 import type { State } from "@/domain/types";
 import type { NoteDTO, ProjectPageData } from "@/server/queries";
@@ -92,7 +92,8 @@ export function derive(raw: RawProject, timeZone: string): ProjectView {
     derived.set(s.id, d);
     states[s.id] = d.state;
   }
-  const currentIds = currentNodeIds(order, states, edges);
+  const optionalIds = new Set(list.filter((s) => s.config?.optional).map((s) => s.id));
+  const currentIds = currentNodeIds(order, states, edges, optionalIds);
   const currentSet = new Set(currentIds);
 
   const steps: StepView[] = order.map((id, i) => {
@@ -124,7 +125,10 @@ export function derive(raw: RawProject, timeZone: string): ProjectView {
   return {
     steps,
     byId: new Map(steps.map((s) => [s.id, s])),
-    progress: computeProgress(order.map((id) => states[id])),
+    progress: computeProgress(
+      order.map((id) => states[id]),
+      order.filter((id) => isSkippedOptional(states[id], optionalIds.has(id))).length,
+    ),
     currentIds,
   };
 }
