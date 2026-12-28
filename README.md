@@ -98,7 +98,8 @@ so nothing is typed twice. The other fields (23 of them) exist only in the chart
 - **Not compulsory:** while nobody starts it, it doesn't count in the progress and never holds up the milestones after
   it. For a project that needs no charter, leave it empty or pick **Not required**.
 - **Change the fields:** in **Settings → Milestone Library → Project fields**, add, rename or archive fields.
-  **Filled in under** decides whether a field is in Project details or under a heading of the charter.
+  **Filled in under** decides whether a field is in Project details or under a heading of the charter. In a project
+  without a charter, such a field stays in **Edit details**.
 - **Send it to someone:** **⋯ → Export to Excel** has a **Project Charter** sheet.
 - **Other optional milestones:** every milestone has an **Optional** switch in the Milestone Library and in Template
   Flow. Projects get the change when you Sync them.

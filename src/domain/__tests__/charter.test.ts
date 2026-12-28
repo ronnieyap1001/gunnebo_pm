@@ -5,6 +5,7 @@ import {
   CHARTER_SCHEDULE_KEYS,
   charterFilled,
   charterSections,
+  inProjectDetails,
   isCharterField,
   withCharter,
 } from "@/domain/charter";
@@ -88,5 +89,16 @@ describe("charter fields", () => {
       ["SCOPE", ["s"]],
     ]);
     expect(charterFilled(details)).toEqual({ filled: 1, total: 2 });
+  });
+
+  it("keeps charter fields with the project details only while the project has no charter", () => {
+    const f = (key: string, charter: "SCOPE" | undefined, empty: boolean) => ({ key, config: { charter }, empty });
+    const customer = f("customer", undefined, true);
+    const moved = f("country", "SCOPE", true);
+    const standard = f("charter-deliverables", "SCOPE", true);
+    const standardFilled = f("charter-deliverables", "SCOPE", false);
+    const all = [customer, moved, standard, standardFilled];
+    expect(all.filter((x) => inProjectDetails(x, true))).toEqual([customer]);
+    expect(all.filter((x) => inProjectDetails(x, false))).toEqual([customer, moved, standardFilled]);
   });
 });

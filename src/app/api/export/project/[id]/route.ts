@@ -1,4 +1,4 @@
-import { isCharterField } from "@/domain/charter";
+import { inProjectDetails } from "@/domain/charter";
 import { formatInstant } from "@/domain/dates";
 import { toActionError } from "@/server/actions/run";
 import { userOrNull } from "@/server/auth/session";
@@ -53,17 +53,21 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     }
     const at = (iso: string | null) => (iso ? formatInstant(iso, tz) : "");
 
+    const charter = charterForExport(data);
     const input: ProjectExportInput = {
       project: {
         code: data.project.code,
         name: data.project.name,
         status: data.project.statusLabel,
-        details: data.details.filter((d) => !isCharterField(d) && (!d.archived || !d.empty)).map((d) => ({ label: d.label, value: d.empty ? "" : d.display })),
+        // The charter sheet has no archived fields, so any that still hold a value are listed here.
+        details: data.details
+          .filter((d) => (d.archived ? !d.empty : inProjectDetails(d, charter !== null)))
+          .map((d) => ({ label: d.label, value: d.empty ? "" : d.display })),
         progress: { done: data.progress.done, applicable: data.progress.applicable, pct: data.progress.pct },
         counts: data.progress.counts,
         exportedAt: `${formatInstant(new Date().toISOString(), tz)} (${tz})`,
       },
-      charter: charterForExport(data),
+      charter,
       steps: data.steps.map((s) => ({
         seq: s.seq,
         name: s.name,

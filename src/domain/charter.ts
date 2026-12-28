@@ -118,6 +118,16 @@ export function isCharterField(field: { config?: FieldConfig | null }): boolean 
   return Boolean(field.config?.charter);
 }
 
+/**
+ * Whether a field belongs with the project details (Edit details, the Excel summary). Charter fields don't, except in
+ * a project without a charter: there they have no other place, so only the charter's standard fields that are still
+ * empty stay hidden.
+ */
+export function inProjectDetails(field: { key: string; config?: FieldConfig | null; empty: boolean }, hasCharter: boolean): boolean {
+  if (!isCharterField(field)) return true;
+  return !hasCharter && !(field.empty && HINTS.has(field.key));
+}
+
 /** How many of the charter's own fields have a value. */
 export function charterFilled(details: { config?: FieldConfig | null; archived: boolean; empty: boolean }[]): { filled: number; total: number } {
   const own = details.filter((d) => isCharterField(d) && !d.archived);

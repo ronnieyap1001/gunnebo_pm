@@ -1,6 +1,6 @@
 "use client";
 
-import { CHARTER_MILESTONE_KEY, isCharterField } from "@/domain/charter";
+import { CHARTER_MILESTONE_KEY, inProjectDetails } from "@/domain/charter";
 import { PROJECT_STATUS_LABEL } from "@/domain/types";
 import { useEffect, useState } from "react";
 import { Check, ChevronsUpDown, Loader2, Plus, X } from "lucide-react";
@@ -29,8 +29,8 @@ export function DetailsSheet({ open, onOpenChange }: { open: boolean; onOpenChan
   const { raw, view, projectId, openCharter } = useProject();
   const pending = usePendingWrites(projectId);
   const p = raw.project;
-  const fields = raw.details.filter((d) => !d.archived && !isCharterField(d));
   const hasCharter = view.steps.some((s) => s.milestoneKey === CHARTER_MILESTONE_KEY);
+  const fields = raw.details.filter((d) => !d.archived && inProjectDetails(d, hasCharter));
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
