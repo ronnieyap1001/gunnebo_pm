@@ -4,6 +4,7 @@ import "server-only";
  * (projects and tasks), never one request per project.
  */
 import { issueTypeSuggestions } from "@/domain/gantt";
+import { logEntriesOf, type TaskLogEntry } from "@/domain/taskLog";
 import type { DayContext, Iso, Project, ProjectField, ProjectStatus, Task, Ymd } from "@/domain/types";
 import type { Page, Repo, StoredHistoryEvent } from "@/server/repo/types";
 import { toTaskDTO } from "@/server/services/tasks";
@@ -73,4 +74,27 @@ export async function getGanttData(repo: Repo, day: DayContext, deps?: ReadDeps,
 export async function getTaskHistory(repo: Repo, taskId: string, cursor: string | null = null, limit = HISTORY_PAGE_SIZE): Promise<HistoryPageDTO> {
   const page: Page<StoredHistoryEvent> = await repo.history.listByTask(taskId, { cursor, limit });
   return { items: page.items.map(historyItemDTO), nextCursor: page.nextCursor };
+}
+
+export interface TaskLogDTO {
+  /** Newest first. */
+  entries: TaskLogEntry[];
+  /** The task has more History than was read: its oldest entries are missing here. */
+  more: boolean;
+}
+
+const LOG_PAGE = 100;
+const LOG_PAGES = 5;
+
+/** The progress entries and due-date changes in a task's History (its card), newest first. */
+export async function getTaskLog(repo: Repo, taskId: string): Promise<TaskLogDTO> {
+  const entries: TaskLogEntry[] = [];
+  let cursor: string | null = null;
+  for (let i = 0; i < LOG_PAGES; i++) {
+    const page: Page<StoredHistoryEvent> = await repo.history.listByTask(taskId, { cursor, limit: LOG_PAGE });
+    entries.push(...page.items.flatMap(logEntriesOf));
+    cursor = page.nextCursor;
+    if (!cursor) break;
+  }
+  return { entries, more: cursor !== null };
 }

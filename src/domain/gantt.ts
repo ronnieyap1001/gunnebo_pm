@@ -430,6 +430,40 @@ function stripUndefined(p: TaskPatch): TaskPatch {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// Postponing the due date
+// ---------------------------------------------------------------------------
+
+/** Longest reason that can be given with a postponement. */
+export const POSTPONE_REASON_MAX = 500;
+
+/** Why this task can't be postponed now, or null when it can. */
+export function postponeBlocked(t: Pick<Task, "status" | "target">): string | null {
+  if (isTaskDone(t.status)) return "This task is completed. Reopen it to postpone it.";
+  if (!t.target) return "This task has no due date yet. Set one first.";
+  return null;
+}
+
+/** The date a postponement counts from: the due date, or today once that has passed ("+1 week" is always ahead). */
+export function postponeBase(target: Ymd, today: Ymd): Ymd {
+  return target < today ? today : target;
+}
+
+/** Checks a postponement: the task has a due date, is not completed, and the new date is later. */
+export function parsePostpone(
+  t: Pick<Task, "status" | "target">,
+  input: { target: unknown; reason?: unknown },
+): Parsed<{ from: Ymd; to: Ymd; reason: string }> {
+  const blocked = postponeBlocked(t);
+  if (blocked || !t.target) return fail(blocked ?? "");
+  if (typeof input.target !== "string" || !isValidYmd(input.target)) return fail("Choose the new due date.");
+  if (input.target <= t.target) return fail(`Choose a date after the current due date (${formatYmd(t.target)}).`);
+  const reason = oneLine(input.reason ?? "");
+  if (reason === null) return fail("The reason must be text.");
+  if (reason.length > POSTPONE_REASON_MAX) return fail(`The reason is too long (maximum ${POSTPONE_REASON_MAX} characters).`);
+  return { ok: true, value: { from: t.target, to: input.target, reason } };
+}
+
 /** "Open → Closed" style text of one field's value (History, toasts). */
 export function displayTaskField(key: keyof TaskFields, value: TaskFields[keyof TaskFields]): string {
   if (value === null || value === undefined || value === "") return "—";

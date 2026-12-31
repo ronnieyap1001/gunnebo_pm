@@ -7,7 +7,7 @@ import "server-only";
  *
  * Retries are safe per opId:
  * - add: the task carries createOp = opId, so a retry finds it instead of adding it twice; then History (once).
- * - edit, move, delete, restore: History first, then the task rows. The old values exist nowhere else, so an
+ * - edit, postpone, record progress, move, delete, restore: History first, then the task rows. The old values exist nowhere else, so an
  *   interrupted action must not lose them; a retry works the change out again from the rows as they are and finishes
  *   it (appendHistory never logs an opId twice).
  *
@@ -27,6 +27,7 @@ import {
   MAX_TASK_DEPTH,
   newTaskFields,
   orderForPlacement,
+  parsePostpone,
   parseTaskPatch,
   renumberedOrders,
   subtree,
@@ -37,10 +38,11 @@ import {
   type TaskFields,
   type TaskNode,
 } from "@/domain/gantt";
+import { daysBetween, formatYmd } from "@/domain/dates";
 import { truncate } from "@/domain/format";
 import type { Project, Task } from "@/domain/types";
 import type { Repo, StoredTask } from "@/server/repo/types";
-import { appendHistory, AppError, EV, notFound, summaryFor, type Ctx } from "./context";
+import { alreadyLogged, appendHistory, AppError, EV, notFound, summaryFor, type Ctx } from "./context";
 import { requireProject, settleAll } from "./projects";
 
 /** A task as the screens get it (no storage bookkeeping). */
@@ -216,6 +218,7 @@ export async function createTask(ctx: Ctx, input: CreateTaskInput): Promise<Task
       parentId: parent ? parent.task.id : null,
       order,
       ...fields,
+      postponed: 0,
       lastModified: ctx.now,
       archived: false,
       createdAt: ctx.now,
@@ -295,6 +298,95 @@ export async function updateTask(ctx: Ctx, input: UpdateTaskInput): Promise<Task
   });
   const updated = await ctx.repo.tasks.update(task.id, { ...diff, lastModified: ctx.now, lastOp: ctx.opId });
   return { upserts: [toTaskDTO(updated)], removedIds: [], wbsFixes: [] };
+}
+
+// ---------------------------------------------------------------------------
+// Postpone the due date, record progress (the task's log)
+// ---------------------------------------------------------------------------
+
+const unchanged = (t: StoredTask): TaskActionResult => ({ upserts: [toTaskDTO(t)], removedIds: [], wbsFixes: [] });
+
+export interface PostponeTaskInput {
+  taskId: string;
+  /** The new due date, later than the current one. */
+  target: string;
+  /** Why (optional, one line). */
+  reason?: string;
+}
+
+/** How many pages of 100 History rows are looked through for a task's postponements (newest first). */
+const POSTPONED_PAGES = 5;
+
+/** Postponements of the task in History, without the one this action may have written before it was interrupted. */
+async function loggedPostponements(ctx: Ctx, taskId: string): Promise<number> {
+  let n = 0;
+  let cursor: string | null = null;
+  for (let i = 0; i < POSTPONED_PAGES; i++) {
+    const page: Awaited<ReturnType<Ctx["repo"]["history"]["listByTask"]>> = await ctx.repo.history.listByTask(taskId, { cursor, limit: 100 });
+    n += page.items.filter((e) => e.type === EV.taskPostponed && e.opId !== ctx.opId).length;
+    cursor = page.nextCursor;
+    if (!cursor) break;
+  }
+  return n;
+}
+
+/**
+ * Puts the due date off and counts it (History `task.postponed` with the old and new date and the reason). A due date
+ * typed over with updateTask is a correction: it is in History too, but not counted.
+ */
+export async function postponeTask(ctx: Ctx, input: PostponeTaskInput): Promise<TaskActionResult> {
+  const task = await requireTask(ctx, input.taskId);
+  if (task.lastOp === ctx.opId) return unchanged(task);
+  if (task.archived) throw new AppError("VALIDATION", "This task is deleted. Restore it first.");
+  // Retried after it was saved and something else changed the task since: it must not count twice.
+  if (task.target && task.target >= input.target && (await alreadyLogged(ctx))) return unchanged(task);
+  const parsed = parsePostpone(task, input);
+  if (!parsed.ok) throw new AppError("VALIDATION", parsed.error);
+  const { from, to, reason } = parsed.value;
+  const rules = applyTaskRules(taskFieldsOf(task), { target: to }, ctx.day.today);
+  if (!rules.ok) throw new AppError("VALIDATION", rules.error);
+  const project = await requireProject(ctx.repo, task.projectId);
+  // Notion can't add 1 in one step: two people postponing at the same moment both write the same number. Every
+  // postponement has its own History row, so the next one puts the count right.
+  const count = Math.max(task.postponed, await loggedPostponements(ctx, task.id)) + 1;
+  const wbs = task.wbs ?? "";
+  await appendHistory(ctx, {
+    type: EV.taskPostponed,
+    summary: summaryFor(
+      project.code,
+      `Task ${wbs ? `${wbs} ` : ""}${quoted(task.item)}: postponed (${count}×) from ${formatYmd(from)} to ${formatYmd(to)}${reason ? `. ${reason}` : ""}`,
+    ),
+    projectId: project.id,
+    oldDisplay: formatYmd(from),
+    newDisplay: formatYmd(to),
+    data: { taskId: task.id, wbs, item: task.item, from, to, days: daysBetween(from, to), count, reason: reason || undefined },
+  });
+  return unchanged(await ctx.repo.tasks.update(task.id, { ...rules.value, postponed: count, lastModified: ctx.now, lastOp: ctx.opId }));
+}
+
+const PROGRESS_IN_SUMMARY = 120;
+
+/**
+ * Records a progress entry: it is added to the task's log (History `task.progress` with the whole text) and becomes
+ * the task's latest progress. The same text recorded again is a new entry.
+ */
+export async function recordTaskProgress(ctx: Ctx, input: { taskId: string; text: string }): Promise<TaskActionResult> {
+  const parsed = parseTaskPatch({ progress: input.text });
+  if (!parsed.ok) throw new AppError("VALIDATION", parsed.error);
+  const text = parsed.value.progress ?? "";
+  if (!text) throw new AppError("VALIDATION", "Write what happened first.");
+  const task = await requireTask(ctx, input.taskId);
+  if (task.lastOp === ctx.opId) return unchanged(task);
+  if (task.archived) throw new AppError("VALIDATION", "This task is deleted. Restore it first.");
+  const project = await requireProject(ctx.repo, task.projectId);
+  const wbs = task.wbs ?? "";
+  await appendHistory(ctx, {
+    type: EV.taskProgress,
+    summary: summaryFor(project.code, `Task ${wbs ? `${wbs} ` : ""}${quoted(task.item)}: ${truncate(text.replace(/\s+/g, " "), PROGRESS_IN_SUMMARY)}`),
+    projectId: project.id,
+    data: { taskId: task.id, wbs, item: task.item, text },
+  });
+  return unchanged(await ctx.repo.tasks.update(task.id, { progress: text, lastModified: ctx.now, lastOp: ctx.opId }));
 }
 
 // ---------------------------------------------------------------------------

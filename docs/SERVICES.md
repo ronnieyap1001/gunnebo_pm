@@ -134,6 +134,14 @@ the WBS copy is rewritten after outline changes (`scheduleWbsFixes`, after the r
   renumbers the siblings when needed. History `task.created`.
 - `updateTask(ctx, {taskId, patch})`: field rules (`applyTaskRules`: 100 % closes, closing sets 100 % and the close
   date, reopening clears it, a target before the start moves the start). History `task.updated` (old → new per field).
+- `postponeTask(ctx, {taskId, target, reason?})`: a later due date, counted in the task's `postponed` (Notion:
+  **Postponed**). The count is checked against the History rows, so one lost to two simultaneous writes comes back
+  with the next postponement. Refused without a due date, on a completed task, or for a date that is not later. History
+  `task.postponed` (from, to, days, count, reason). A due date changed with `updateTask` is not counted.
+- `recordTaskProgress(ctx, {taskId, text})`: a progress entry; it becomes the task's Progress. History
+  `task.progress` (the whole text). The same text again is a new entry.
+- The task card's log is read from History, not stored twice (`getTaskLog` → `src/domain/taskLog.ts`): it also has
+  progress and due dates changed with `updateTask` or given to `createTask`.
 - `moveTask(ctx, {taskId, parentId, afterId})`: indent / outdent / move; refuses loops and more than 8 levels
   (`CYCLE` / `VALIDATION`). History `task.moved`.
 - `archiveTask(ctx, {taskId})` archives the task and its subtasks as one batch (History `task.archived`);
@@ -150,6 +158,6 @@ Library, template and project fields are cached with `unstable_cache(..., { tags
   display/isCurrent, flow, notes per step (latest + count), attachment counts, progress, counts per state, current ids,
   pending sync count, detail fields), `getPortfolioData(filters)` (columns = active template milestones in flow order;
   rows = projects; cells → state/short value/stepId; "Other" column; open items), `getGanttData()` (projects,
-  live tasks, issue-type and people suggestions), `getTaskHistory(taskId, cursor)`, `getArchiveData()`,
+  live tasks, issue-type and people suggestions), `getTaskHistory(taskId, cursor)`, `getTaskLog(taskId)`, `getArchiveData()`,
   `getArchivedTasks()` (deleted Gantt tasks, one row per batch),
   `getStepHistory(stepId, cursor)`, `getProjectHistory(projectId, filters, cursor)`, `getSetupStatus()`.

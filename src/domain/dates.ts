@@ -115,6 +115,23 @@ export function daysBetween(a: Ymd, b: Ymd): number {
   return daysFromCivil(pb.y, pb.m, pb.d) - daysFromCivil(pa.y, pa.m, pa.d);
 }
 
+/** The same day `n` months later (earlier when negative); the last day of the month when that day does not exist. */
+export function addMonths(ymd: Ymd, n: number): Ymd {
+  const { y, m, d } = parseYmd(ymd);
+  const total = y * 12 + (m - 1) + Math.trunc(n);
+  const yy = Math.floor(total / 12);
+  const mm = (total % 12) + 1;
+  return `${pad4(yy)}-${pad2(mm)}-${pad2(Math.min(d, daysInMonth(yy, mm)))}`;
+}
+
+/** The Monday of the week a date is in. */
+export function weekStart(ymd: Ymd): Ymd {
+  const { y, m, d } = parseYmd(ymd);
+  // Day 0 (1 Jan 1970) was a Thursday.
+  const sinceMonday = (((daysFromCivil(y, m, d) + 3) % 7) + 7) % 7;
+  return addDays(ymd, -sinceMonday);
+}
+
 // ---------------------------------------------------------------------------
 // Time zones
 // ---------------------------------------------------------------------------

@@ -24,6 +24,7 @@ function task(id: string, projectId: string, extra: Partial<Task> = {}): Task {
     status: "OPEN",
     taskType: "",
     priority: "",
+    postponed: 0,
     note: "",
     baselineRevision: "",
     version: "",

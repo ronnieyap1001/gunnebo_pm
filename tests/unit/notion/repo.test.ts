@@ -455,6 +455,7 @@ function taskInput(projectId: string, over: Partial<TaskInput> = {}): TaskInput 
     status: "OPEN",
     taskType: "",
     priority: "",
+    postponed: 0,
     note: "",
     baselineRevision: "",
     version: "",
@@ -523,6 +524,10 @@ describe("tasks", () => {
     });
     expect(closed).toMatchObject({ status: "CLOSED", percent: 100, closeDate: "2026-12-08", closingNote: "Approved", issueType: "", parentId: null });
     expect(closed.lastModified).toBe("2026-12-08T04:00:00.000Z");
+
+    const late = await repo.tasks.update(child.id, { target: "2027-01-08", postponed: 2 });
+    expect(late).toMatchObject({ target: "2027-01-08", postponed: 2 });
+    expect((await repo.tasks.get(parent.id))?.postponed).toBe(0);
   });
 
   it("reads values retyped in Notion safely: a date with a time, a percent over 100, an unknown status", async () => {

@@ -150,6 +150,26 @@ as Medium) and Task type open a short menu. The circle completes a task (it stay
 **Open** (on hover) shows all of it, and **Add new task** at the bottom adds one. For a task with subtasks, Start and
 Due come from the subtasks, as on the Gantt, and can't be typed.
 
+**Filter and sort** work on every field, as in Notion, in both views:
+
+- **Filter** adds a filter: pick a field, a condition (is, contains, is before, is between, is within this week, is
+  empty…) and a value. A filter without a value filters nothing. With two or more, choose **Match all** or **Match
+  any**. Dates such as "Today" move along by themselves. Bucket, Task type and Assigned to are always on the bar.
+- **Sort** takes one or more fields; drag them to change which one counts first. Tasks without a value come last.
+- In the Grid, click a **column name** to sort by it, filter it or hide it.
+- A task added while filters are on gets their values (e.g. Assigned to: Alex), so it shows in the list.
+- Filters, sorts and columns are remembered in this browser. **Reset** clears them.
+
+**Postpone** puts the due date off and counts it. The button is in the Due cell (hover the row) and on the task's
+card: pick how long or another date, and a reason if you like. A late task is postponed from today. The number of times
+shows beside the due date (**2×**) and in the column **Postponed** (see **Columns**); the card lists each one with its
+old and new date, reason and time. Typing over the due date is a correction: the card lists it, but it isn't counted.
+
+**Record progress**: on the task's card, type under **Latest progress** and click **Record progress** or press **Ctrl +
+Enter**. Every entry stays in the log below the box with its date and time; the newest one is the task's Progress
+everywhere else. If an entry can't be saved, its text comes back into the box. Progress typed in the Grid or on the
+Gantt is added to the same log.
+
 **Board** works like Microsoft Planner: one card per task, in columns. **Group by** switches the columns between
 Progress (Not started, In progress, On hold, Completed), Task type (**Follow up**, **Action**, **Info**), Assigned to
 and Project.
@@ -157,8 +177,9 @@ and Project.
 - Drag a card to another column to change its progress, type or person (by project, cards stay put).
 - Tick the circle on a card to complete it. Completed tasks fold away under each column.
 - **+ Add task** at the top of a column: type the name, pick the project, press **Enter**.
-- Click a card for its details: name, type, assigned to, progress, start and due dates, percent done, notes.
-- Filter by project, task type, person or late tasks; the search looks in names, notes and projects.
+- Click a card for its details: name, type, assigned to, progress, start and due dates, postponements, the progress
+  log, percent done, notes.
+- The search looks in names, notes and projects; **Late** shows only late tasks.
 
 The cards are the same tasks as on the Gantt, so a change on one shows on the other.
 
@@ -200,7 +221,7 @@ The cards are the same tasks as on the Gantt, so a change on one shows on the ot
 | "Gunnebo PM needs one more setting" | Add the missing variable in Vercel (Settings → Environment Variables), then **Deployments → ⋯ → Redeploy** |
 | Setup says the Notion page isn't connected | In Notion, open **Gunnebo PM**, **••• → Connections**, add **Gunnebo PM app**, then click **Check again** |
 | "Notion is busy" or "Notion may be busy" | Wait a minute and click **Try again**. Long jobs resume by themselves |
-| The app opens on Setup after an update, with **Repair databases** | Click **Repair databases**. Updates that add a database (such as the Gantt's **Tasks**) need this once; your data is kept |
+| The app opens on Setup after an update, with **Repair databases** | Click **Repair databases**. Updates that add a database or a column (such as a task's **Postponed**) need this once; your data is kept |
 | "Too many wrong passwords" | Wait 15 minutes, then sign in again |
 | You forgot the password | Change `APP_PASSWORD` in Vercel and redeploy |
 | You lost a laptop or phone that was signed in | **Settings → Sign out everywhere**. To be completely sure, also change `APP_PASSWORD` and redeploy |

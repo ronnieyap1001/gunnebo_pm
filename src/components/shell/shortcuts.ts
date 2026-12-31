@@ -52,7 +52,7 @@ export const SHORTCUT_SECTIONS: ShortcutSection[] = [
   },
   {
     id: "gantt",
-    title: "Gantt and Tasks",
+    title: "Gantt",
     path: "/gantt",
     rows: [
       { keys: [["←"], ["↑"], ["↓"], ["→"]], what: "Move between cells" },
@@ -66,6 +66,17 @@ export const SHORTCUT_SECTIONS: ShortcutSection[] = [
       { keys: [["Delete"]], what: "Delete the task and its subtasks (Undo for a few seconds)" },
       { keys: [["Esc"]], what: "Cancel the edit" },
       { keys: [["/"]], what: "Search tasks and projects" },
+    ],
+  },
+  {
+    id: "tasks",
+    title: "Tasks",
+    path: "/tasks",
+    rows: [
+      { keys: [["Enter"], ["F2"]], join: "or", what: "Edit the cell (Grid)" },
+      { keys: [["mod", "Enter"]], what: "Record progress (in the box on a task's card)" },
+      { keys: [["Esc"]], what: "Cancel the edit, or close the card" },
+      { keys: [["/"]], what: "Search tasks" },
     ],
   },
   {
@@ -159,7 +170,6 @@ export function isCurrentSection(s: ShortcutSection, pathname: string): boolean 
   if (!s.path) return false;
   if (s.path === "/projects/") return /^\/projects\/[^/]+/.test(pathname);
   if (s.path === "/projects") return pathname === "/projects";
-  if (s.path === "/gantt" && pathname === "/tasks") return true;
   return pathname === s.path || pathname.startsWith(s.path + "/");
 }
 

@@ -7,7 +7,8 @@ import { E2E_FAKE_FILE, E2E_PASSWORD } from "../../playwright.config";
 /**
  * The main journey, end to end, against a fresh fake Notion:
  * sign in → Setup (databases + 64 milestones) → new project → set values (state colours, history) → List view →
- * Portfolio → change the template → Sync the project (value kept) → Excel export → Gantt tasks.
+ * Portfolio → change the template → Sync the project (value kept) → Excel export → Gantt tasks →
+ * the Tasks screen.
  */
 test.describe.configure({ mode: "serial" });
 
@@ -275,6 +276,94 @@ test("the Gantt: add tasks and a subtask, edit, indent, delete and restore, expo
   expect(res.headers()["content-type"]).toContain("spreadsheetml");
   expect(res.headers()["content-disposition"]).toContain("C0999");
   expect((await res.body()).subarray(0, 2).toString("latin1")).toBe("PK");
+});
+
+test("Tasks: filter and sort by any field, postpone the due date, record progress", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/tasks");
+  const row = (item: string) => page.getByRole("row", { name: item, exact: true });
+  const order = () => page.locator("[role=table] [role=row][aria-label]").evaluateAll((rows) => rows.map((r) => r.getAttribute("aria-label")));
+  const saved = () => expect(page.getByText("Saving…")).toBeHidden({ timeout: 30_000 });
+  const due = async (item: string, date: string) => {
+    const cell = page.getByRole("cell", { name: `Due of "${item}"` });
+    await cell.click();
+    await cell.getByRole("textbox").fill(date);
+    await page.keyboard.press("Enter");
+  };
+
+  await page.getByRole("button", { name: "Add new task" }).click();
+  for (const item of ["E2E call the client", "E2E book the lift", "E2E send drawings"]) {
+    await page.getByLabel("Name of the new task").fill(item);
+    await page.keyboard.press("Enter");
+    await expect(row(item)).toBeVisible();
+  }
+  await page.keyboard.press("Escape");
+  await due("E2E call the client", "20 Mar 2099");
+  await due("E2E book the lift", "5 Mar 2099");
+  await expect(row("E2E book the lift")).toContainText("5 Mar 2099");
+  await saved();
+
+  // Sort from the column name; a task without a due date comes last.
+  await page.getByRole("columnheader", { name: /^Due/ }).getByRole("button").click();
+  await page.getByRole("menuitem", { name: /^Sort ascending/ }).click();
+  await expect.poll(async () => (await order()).filter((n) => n?.startsWith("E2E"))).toEqual(["E2E book the lift", "E2E call the client", "E2E send drawings"]);
+
+  // The Postpone button in the Due cell works from the keyboard too (Enter on the cell itself edits the date).
+  await page.getByRole("cell", { name: 'Due of "E2E book the lift"' }).focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: 'Postpone "E2E book the lift"' })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("radiogroup", { name: "Postpone by" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("radiogroup", { name: "Postpone by" })).toBeHidden();
+
+  // Postpone from the Grid: the new date and the count.
+  await row("E2E book the lift").hover();
+  await page.getByRole("button", { name: 'Postpone "E2E book the lift"' }).click();
+  await page.getByLabel("Reason").fill("Lift not free");
+  await page.getByRole("radio", { name: /^1 week/ }).click();
+  await page.getByRole("button", { name: "Postpone to 12 Mar 2099" }).click();
+  await expect(row("E2E book the lift")).toContainText("12 Mar 2099");
+  await expect(row("E2E book the lift")).toContainText("1×");
+  await saved();
+
+  // Filter by name; the filter and the sort are still there after a reload.
+  await page.getByRole("button", { name: "Filter", exact: true }).click();
+  await page.getByPlaceholder("Search fields…").fill("task name");
+  await page.keyboard.press("Enter");
+  await page.getByRole("textbox", { name: "Value of the Task name filter" }).fill("lift");
+  await page.keyboard.press("Escape");
+  await expect.poll(order).toEqual(["E2E book the lift"]);
+  /** Loaded again and ready for clicks: the remembered sort is only there once the page runs. */
+  const reload = async () => {
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Sorted by Due ascending" })).toBeVisible();
+    await expect.poll(order).toEqual(["E2E book the lift"]);
+  };
+  await reload();
+
+  // The card: record progress with the button and with Ctrl+Enter; everything is in the logs after a fresh load.
+  const openCard = async () => {
+    await row("E2E book the lift").hover();
+    await page.getByRole("button", { name: 'Open "E2E book the lift"' }).click();
+  };
+  await openCard();
+  const card = page.getByRole("dialog");
+  const progress = card.getByRole("list", { name: "Progress log" });
+  await card.getByLabel("New progress").fill("Asked the rental company.");
+  await card.getByRole("button", { name: "Record progress" }).click();
+  await expect(progress).toContainText("Asked the rental company.");
+  await card.getByLabel("New progress").fill("Quote received.");
+  await page.keyboard.press("Control+Enter");
+  await expect(progress).toContainText("Quote received.");
+  await expect(card.getByLabel("New progress")).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await saved();
+  await reload();
+  await openCard();
+  await expect(progress.getByRole("listitem")).toHaveCount(2);
+  await expect(progress.getByRole("listitem").first()).toContainText("Quote received.");
+  await expect(card.getByRole("list", { name: "Due date log" })).toContainText("Lift not free");
 });
 
 test("the Project Charter: add it to the template, sync, fill it in; it shares its data and is optional", async ({ page }) => {

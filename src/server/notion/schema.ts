@@ -9,7 +9,7 @@ import type { PropertyConfig } from "./client";
  */
 
 /** Bump when databases or properties are added; Setup then adds what is missing. */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 /** Version written into the database description marker (`gunnebo-pm:<key>:v1`). */
 export const MARKER_VERSION = 1;
 
@@ -158,6 +158,8 @@ export const KNOWN_EVENT_TYPES: readonly string[] = [
   "attachment.restored",
   "task.created",
   "task.updated",
+  "task.postponed",
+  "task.progress",
   "task.moved",
   "task.archived",
   "task.restored",
@@ -397,6 +399,7 @@ export const SCHEMA: Readonly<Record<DbKey, DbDef>> = {
       progress: { name: "Progress", type: "rich_text" },
       start: { name: "Start", type: "date" },
       target: { name: "Target date", type: "date" },
+      postponed: { name: "Postponed", type: "number", hint: "Times the due date was postponed. Counted by the app; each one is in History." },
       actionBy: { name: "Action by", type: "rich_text" },
       percent: { name: "Percent", type: "number", format: "percent" },
       status: {

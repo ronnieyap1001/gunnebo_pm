@@ -6,11 +6,12 @@
  * where they are: Priority and Task type from a menu, the others in place (Enter saves, Esc cancels). "Add new task"
  * at the bottom adds one. Bucket moves the task (with its subtasks) to another project.
  *
- * Which columns show is the person's choice (the View menu): the Planner set by default, plus any of the Gantt's task
- * fields (Closing note, Status, Percent, Note…), which are the same fields.
+ * Which columns show is the person's choice (the Columns menu): the Planner set by default, plus any of the Gantt's task
+ * fields (Closing note, Status, Percent, Note…), which are the same fields. A column's header sorts by it, filters it
+ * or hides it, as in Notion. Due has a Postpone button, and shows how many times the task was postponed.
  */
-import { Fragment, useState } from "react";
-import { CheckCircle2, Circle, Maximize2, Plus } from "lucide-react";
+import { Fragment, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, CheckCircle2, Circle, EyeOff, ListFilter, Maximize2, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { formatYmd } from "@/domain/dates";
 import { effectivePriority, isOverdue, isTaskDone, PRIORITIES, TASK_LIMITS, TASK_STATUS_LABELS, TASK_STATUS_TONE, TASK_TYPES } from "@/domain/gantt";
@@ -18,53 +19,18 @@ import type { Task, Ymd } from "@/domain/types";
 import type { GanttProjectDTO } from "@/server/queries";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { COLUMN_BY_KEY, type ColKey } from "@/components/gantt/columns";
 import { CellEditor } from "@/components/gantt/editors";
 import { ProjectPicker } from "./project-picker";
 import { initials, PRIORITY_DOT, ROLLED_UP_HINT, TASK_TYPE_STYLE } from "./board-model";
+import { PostponeButton } from "./postpone";
+import { GRID_COLUMNS, isActive, modifiedDay, sortHint, type FieldKey, type GridColDef, type GridColKey, type SortDir, type TaskFilter, type TaskSort } from "./task-fields";
+import { PostponedBadge } from "./task-log";
 
-type CellKey = "item" | "start" | "closeDate" | "target" | "actionBy" | "status" | "percent" | "progress" | "closingNote" | "note" | "baselineRevision" | "version" | "dateAdded";
+type CellKey = "item" | Exclude<GridColKey, "bucket" | "priority" | "taskType" | "postponed" | "lastModified">;
 /** Cells of a task with subtasks that come from the subtasks (as on the Gantt). */
 const ROLLED_UP: ReadonlySet<CellKey> = new Set<CellKey>(["start", "target", "percent"]);
-
-export type GridColKey = Exclude<CellKey, "item"> | "bucket" | "priority" | "taskType" | "lastModified";
-
-export interface GridColDef {
-  key: GridColKey;
-  label: string;
-  width: number;
-  title?: string;
-  /** Name in the View menu, when it differs from the header. */
-  menuLabel?: string;
-}
-
-/** Every column the grid can show, in order. Task name is always shown. */
-export const GRID_COLUMNS: readonly GridColDef[] = [
-  { key: "start", label: "Start", width: 104 },
-  { key: "closeDate", label: "Finish", width: 104, title: "Close date: the day the task was completed", menuLabel: "Finish (close date)" },
-  { key: "bucket", label: "Bucket", width: 120, title: "The task's project; pick another to move the task" },
-  { key: "priority", label: "Priority", width: 116 },
-  { key: "taskType", label: "Task type", width: 116 },
-  { key: "actionBy", label: "Assigned to", width: 170 },
-  { key: "target", label: "Due", width: 104 },
-  { key: "status", label: "Status", width: 116 },
-  { key: "percent", label: "Percent", width: 76 },
-  { key: "progress", label: "Progress", width: 200, title: "Latest progress notes" },
-  { key: "closingNote", label: "Closing note", width: 200 },
-  { key: "note", label: "Note", width: 200 },
-  { key: "baselineRevision", label: "Baseline revision", width: 110 },
-  { key: "version", label: "Version", width: 80 },
-  { key: "dateAdded", label: "Date added", width: 104 },
-  { key: "lastModified", label: "Last modified", width: 120 },
-];
-
-/** Shown until the person picks: the Planner columns. */
-export const DEFAULT_GRID_COLUMNS: readonly GridColKey[] = ["start", "closeDate", "bucket", "priority", "taskType", "actionBy", "target"];
-
-export function isGridColKey(k: unknown): k is GridColKey {
-  return typeof k === "string" && GRID_COLUMNS.some((c) => c.key === k);
-}
 
 const LONG_TEXT: ReadonlySet<GridColKey> = new Set<GridColKey>(["progress", "closingNote", "note"]);
 
@@ -84,6 +50,15 @@ export interface TaskGridProps {
   onMoveProject: (taskId: string, projectId: string) => void;
   /** Columns shown (Task name always is). */
   shown: readonly GridColKey[];
+  timeZone: string;
+  sorts: readonly TaskSort[];
+  filters: readonly TaskFilter[];
+  /** Sort by this field only; null stops sorting by it. */
+  onSort: (field: FieldKey, dir: SortDir | null) => void;
+  /** Opens the filter of a field (added when there is none). */
+  onFilter: (field: FieldKey) => void;
+  onHide: (key: GridColKey) => void;
+  onPostpone: (taskId: string, target: Ymd, reason: string) => void;
 }
 
 type GridProps = TaskGridProps & { cols: readonly GridColDef[]; template: string };
@@ -97,16 +72,12 @@ export function TaskGrid(props0: TaskGridProps) {
   return (
     <div className="min-h-0 flex-1 overflow-auto pb-16" role="region" aria-label="Task grid">
       <div role="table" aria-label="Tasks" aria-rowcount={props.rows.length + 1} style={{ minWidth }} className="text-[13px]">
-        <div role="row" className="sticky top-0 z-10 grid h-10 items-center border-b bg-background text-[13px] text-foreground/80" style={{ gridTemplateColumns: props.template }}>
+        <div role="row" className="sticky top-0 z-10 grid h-10 items-stretch border-b bg-background text-[13px] text-foreground/80" style={{ gridTemplateColumns: props.template }}>
           <span role="columnheader" aria-label="Number" />
           <span role="columnheader" aria-label="Complete" />
-          <span role="columnheader" className="px-2">
-            Task name
-          </span>
+          <HeaderCell {...props} field="item" label="Task name" />
           {cols.map((c) => (
-            <span key={c.key} role="columnheader" className="truncate px-2" title={c.title}>
-              {c.label}
-            </span>
+            <HeaderCell key={c.key} {...props} field={c.key} label={c.label} title={c.title} hide={() => props.onHide(c.key)} />
           ))}
         </div>
         {props.rows.map((t, i) => (
@@ -114,6 +85,84 @@ export function TaskGrid(props0: TaskGridProps) {
         ))}
         <AddRow {...props} />
       </div>
+    </div>
+  );
+}
+
+/** A column's header: its name opens a menu to sort by it, filter it or hide it; arrows and a funnel show what is on. */
+function HeaderCell({
+  field,
+  label,
+  title,
+  hide,
+  sorts,
+  filters,
+  onSort,
+  onFilter,
+}: Pick<TaskGridProps, "sorts" | "filters" | "onSort" | "onFilter"> & { field: FieldKey; label: string; title?: string; hide?: () => void }) {
+  // Opening the filter's form next: focus must not come back here first (that would close it).
+  const toFilter = useRef(false);
+  const at = sorts.findIndex((s) => s.field === field);
+  const dir = at >= 0 ? sorts[at].dir : null;
+  const filtered = filters.some((f) => f.field === field && isActive(f));
+  const Arrow = dir === "desc" ? ArrowDown : ArrowUp;
+  return (
+    <div role="columnheader" aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : undefined} className="flex h-full min-w-0 items-stretch">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            title={title}
+            className="flex w-full min-w-0 items-center gap-1 px-2 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset data-[state=open]:bg-muted/60"
+          >
+            <span className={cn("truncate", (dir || filtered) && "font-medium text-foreground")}>{label}</span>
+            {dir ? (
+              <span className="inline-flex shrink-0 items-center text-[10px] text-muted-foreground tabular-nums">
+                <Arrow className="size-3" aria-hidden />
+                {sorts.length > 1 ? at + 1 : null}
+              </span>
+            ) : null}
+            {filtered ? <ListFilter className="size-3 shrink-0 text-muted-foreground" aria-label="Filtered" /> : null}
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          className="w-64"
+          onCloseAutoFocus={(e) => {
+            if (toFilter.current) e.preventDefault();
+            toFilter.current = false;
+          }}
+        >
+          <DropdownMenuItem onSelect={() => onSort(field, "asc")} className="text-[13px]">
+            <ArrowUp aria-hidden /> Sort ascending
+            <span className="ml-auto text-[11px] text-muted-foreground">{sortHint(field, "asc")}</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => onSort(field, "desc")} className="text-[13px]">
+            <ArrowDown aria-hidden /> Sort descending
+            <span className="ml-auto text-[11px] text-muted-foreground">{sortHint(field, "desc")}</span>
+          </DropdownMenuItem>
+          {dir ? (
+            <DropdownMenuItem onSelect={() => onSort(field, null)} className="text-[13px]">
+              <X aria-hidden /> Remove sort
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onSelect={() => {
+              toFilter.current = true;
+              onFilter(field);
+            }}
+            className="text-[13px]"
+          >
+            <ListFilter aria-hidden /> Filter
+          </DropdownMenuItem>
+          {hide ? (
+            <DropdownMenuItem onSelect={hide} className="text-[13px]">
+              <EyeOff aria-hidden /> Hide column
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }
@@ -153,6 +202,8 @@ function GridRow(
         aria-label={`${opts.label} of "${t.item}"`}
         onClick={() => props.setEditing({ id: t.id, key: k })}
         onKeyDown={(e) => {
+          // Keys on a button in the cell (Open, Postpone) are for that button.
+          if (e.target !== e.currentTarget) return;
           if ((e.key === "Enter" || e.key === "F2") && !isEditing(k)) {
             e.preventDefault();
             props.setEditing({ id: t.id, key: k });
@@ -178,7 +229,7 @@ function GridRow(
       </div>
     );
 
-  const date = (d: Ymd | null, cls?: string) => (d ? <span className={cn("tabular-nums", cls)}>{formatYmd(d)}</span> : null);
+  const date = (d: Ymd | null, cls?: string) => (d ? <span className={cn("whitespace-nowrap tabular-nums", cls)}>{formatYmd(d)}</span> : null);
 
   const text = (v: string) => (v ? <span className="truncate" title={v}>{v.split("\n")[0]}</span> : null);
 
@@ -234,7 +285,7 @@ function GridRow(
       case "lastModified":
         return (
           <div role="cell" className="flex min-w-0 items-center px-2 text-muted-foreground tabular-nums">
-            {t.lastModified ? formatYmd(t.lastModified.slice(0, 10)) : null}
+            {date(modifiedDay(t, props.timeZone))}
           </div>
         );
       case "actionBy":
@@ -249,7 +300,32 @@ function GridRow(
           { suggestions: props.people, label: col.label },
         );
       case "target":
-        return editable("target", date(t.target, late ? "font-medium text-[var(--state-b-fg)]" : undefined), { label: col.label });
+        return editable(
+          "target",
+          <>
+            {date(t.target, late ? "font-medium text-[var(--state-b-fg)]" : undefined)}
+            <span className="ml-auto flex shrink-0 items-center pl-1">
+              {t.target && !done && !summary ? (
+                <PostponeButton
+                  task={t}
+                  today={props.today}
+                  summary={summary}
+                  onPostpone={(target, reason) => props.onPostpone(t.id, target, reason)}
+                  variant="icon"
+                  className="hidden group-focus-within:inline-flex group-hover:inline-flex data-[state=open]:inline-flex"
+                />
+              ) : null}
+              <PostponedBadge n={t.postponed} inGrid />
+            </span>
+          </>,
+          { label: col.label },
+        );
+      case "postponed":
+        return (
+          <div role="cell" className={cn("flex min-w-0 items-center px-2 tabular-nums", t.postponed === 0 && "text-muted-foreground")}>
+            {t.postponed}
+          </div>
+        );
       case "start":
       case "closeDate":
       case "dateAdded":
@@ -370,10 +446,9 @@ function MenuCell(props: {
 function AddRow(props: GridProps) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
-  const [projectId, setProjectId] = useState<string>(() => {
-    if (props.defaultProject && props.bucketProjects.some((p) => p.id === props.defaultProject)) return props.defaultProject;
-    return props.bucketProjects[0]?.id ?? "";
-  });
+  const startProject = () =>
+    props.defaultProject && props.bucketProjects.some((p) => p.id === props.defaultProject) ? props.defaultProject : (props.bucketProjects[0]?.id ?? "");
+  const [projectId, setProjectId] = useState<string>(startProject);
   const submit = () => {
     const item = text.trim();
     if (!item) return;
@@ -395,7 +470,11 @@ function AddRow(props: GridProps) {
         <span />
         <button
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            // The filters (and so the bucket new tasks go to) may have changed since.
+            setProjectId(startProject());
+            setOpen(true);
+          }}
           className="col-span-2 flex items-center gap-3 justify-self-start rounded px-1 text-[13px] text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Plus className="size-4" aria-hidden /> Add new task
