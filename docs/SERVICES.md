@@ -135,7 +135,8 @@ the WBS copy is rewritten after outline changes (`scheduleWbsFixes`, after the r
 - `updateTask(ctx, {taskId, patch})`: field rules (`applyTaskRules`: 100 % closes, closing sets 100 % and the close
   date, reopening clears it, a target before the start moves the start). History `task.updated` (old → new per field).
 - `postponeTask(ctx, {taskId, target, reason?})`: a later due date, counted in the task's `postponed` (Notion:
-  **Postponed**). Refused without a due date, on a completed task, or for a date that is not later. History
+  **Postponed**). The count is checked against the History rows, so one lost to two simultaneous writes comes back
+  with the next postponement. Refused without a due date, on a completed task, or for a date that is not later. History
   `task.postponed` (from, to, days, count, reason). A due date changed with `updateTask` is not counted.
 - `recordTaskProgress(ctx, {taskId, text})`: a progress entry; it becomes the task's Progress. History
   `task.progress` (the whole text). The same text again is a new entry.

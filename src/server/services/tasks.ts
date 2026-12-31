@@ -314,6 +314,22 @@ export interface PostponeTaskInput {
   reason?: string;
 }
 
+/** How many pages of 100 History rows are looked through for a task's postponements (newest first). */
+const POSTPONED_PAGES = 5;
+
+/** Postponements of the task in History, without the one this action may have written before it was interrupted. */
+async function loggedPostponements(ctx: Ctx, taskId: string): Promise<number> {
+  let n = 0;
+  let cursor: string | null = null;
+  for (let i = 0; i < POSTPONED_PAGES; i++) {
+    const page: Awaited<ReturnType<Ctx["repo"]["history"]["listByTask"]>> = await ctx.repo.history.listByTask(taskId, { cursor, limit: 100 });
+    n += page.items.filter((e) => e.type === EV.taskPostponed && e.opId !== ctx.opId).length;
+    cursor = page.nextCursor;
+    if (!cursor) break;
+  }
+  return n;
+}
+
 /**
  * Puts the due date off and counts it (History `task.postponed` with the old and new date and the reason). A due date
  * typed over with updateTask is a correction: it is in History too, but not counted.
@@ -330,7 +346,9 @@ export async function postponeTask(ctx: Ctx, input: PostponeTaskInput): Promise<
   const rules = applyTaskRules(taskFieldsOf(task), { target: to }, ctx.day.today);
   if (!rules.ok) throw new AppError("VALIDATION", rules.error);
   const project = await requireProject(ctx.repo, task.projectId);
-  const count = task.postponed + 1;
+  // Notion can't add 1 in one step: two people postponing at the same moment both write the same number. Every
+  // postponement has its own History row, so the next one puts the count right.
+  const count = Math.max(task.postponed, await loggedPostponements(ctx, task.id)) + 1;
   const wbs = task.wbs ?? "";
   await appendHistory(ctx, {
     type: EV.taskPostponed,

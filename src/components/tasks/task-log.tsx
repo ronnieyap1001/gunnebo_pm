@@ -218,13 +218,14 @@ export function DueLog({ task, state, children, ...look }: { task: Task; state: 
   // Before the first postponement there is nothing to explain.
   const entries = task.postponed > 0 || state.log.due.some((e) => e.kind === "postponed") ? state.log.due : [];
   const shown = all ? entries : entries.slice(0, DUE_SHOWN);
-  const newest = Math.max(task.postponed, entries.filter((e) => e.kind === "postponed").length);
-  const numbers = new Map(entries.filter((e) => e.kind === "postponed").map((e, i) => [e.id, newest - i]));
+  // The stored count can be one short when two people postponed at the same moment: the log has both.
+  const count = Math.max(task.postponed, entries.filter((e) => e.kind === "postponed").length);
+  const numbers = new Map(entries.filter((e) => e.kind === "postponed").map((e, i) => [e.id, count - i]));
   return (
     <section aria-label="Postponements" className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         {children}
-        <span className={cn("text-xs", task.postponed ? "font-medium" : "text-muted-foreground")}>{task.postponed ? postponedText(task.postponed) : "Not postponed so far"}</span>
+        <span className={cn("text-xs", count ? "font-medium" : "text-muted-foreground")}>{count ? postponedText(count) : "Not postponed so far"}</span>
       </div>
       {shown.length ? (
         <ol aria-label="Due date log" className="space-y-1.5 border-l pl-3">

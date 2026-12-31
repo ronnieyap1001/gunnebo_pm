@@ -231,6 +231,18 @@ describe("postponeTask", () => {
     ]);
   });
 
+  it("puts the count right after two people postponed at the same moment", async () => {
+    const w = world();
+    const p = await project(w);
+    const t = await add(w, p.id, "Item", { fields: { target: "2026-10-30" } });
+    await postponeTask(w.ctx(), { taskId: t.id, target: "2026-11-06" });
+    await postponeTask(w.ctx(), { taskId: t.id, target: "2026-11-13" });
+    // Both had read "0 so far": two rows in History, but the number says 1.
+    await w.repo.tasks.update(t.id, { postponed: 1 });
+    const r = await postponeTask(w.ctx(), { taskId: t.id, target: "2026-11-20" });
+    expect(r.upserts[0].postponed).toBe(3);
+  });
+
   it("counts once when retried: after a crash, after an answer that got lost, and after another change", async () => {
     const w = world();
     const p = await project(w);
