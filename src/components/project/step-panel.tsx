@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Copy, CornerDownRight } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Copy, CornerDownRight, FileText } from "lucide-react";
 import { toast } from "sonner";
+import { CHARTER_MILESTONE_KEY, charterFilled } from "@/domain/charter";
 import { cn } from "@/lib/utils";
+import type { DetailDTO } from "@/server/queries";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -49,6 +51,20 @@ function OriginBadge({ step }: { step: StepView }) {
   );
 }
 
+function CharterLink({ details, onOpen }: { details: DetailDTO[]; onOpen: () => void }) {
+  const { filled, total } = charterFilled(details);
+  return (
+    <div className="flex items-center gap-2 rounded-md border px-2.5 py-2 text-xs">
+      <span className="flex-1 text-muted-foreground tabular-nums">
+        {filled} of {total} charter fields filled
+      </span>
+      <Button size="xs" variant="outline" onClick={onOpen}>
+        <FileText aria-hidden /> Open charter
+      </Button>
+    </div>
+  );
+}
+
 export function StepPanel({
   stepId,
   focusValue,
@@ -70,7 +86,7 @@ export function StepPanel({
   /** Opens "+ Project step" with this step as "Insert after". */
   onInsertAfter: (stepId: string) => void;
 }) {
-  const { view, raw, api, readOnly, timeZone, openStep } = useProject();
+  const { view, raw, api, readOnly, timeZone, openStep, openCharter } = useProject();
   const s = view.byId.get(stepId);
   const now = useNow();
   const notesRef = useRef<StepNotesHandle>(null);
@@ -109,6 +125,7 @@ export function StepPanel({
           <span className="flex flex-wrap items-center gap-1.5">
             <span className="tabular-nums">#{s.seq}</span>
             <OriginBadge step={s} />
+            {s.config.optional ? <span className="inline-flex h-5 items-center rounded-full border px-1.5 text-[11px] font-medium">Optional</span> : null}
             <StateBadge state={s.state} />
             {s.isCurrent ? (
               <span className="inline-flex h-5 items-center gap-1 rounded-full border border-[var(--current-ring)]/50 px-1.5 text-[11px] font-medium text-[var(--current-ring)]">
@@ -203,6 +220,7 @@ export function StepPanel({
           <p className="text-xs text-muted-foreground">
             {s.notApplicable ? "Marked not applicable: the value is kept but doesn't count." : s.flag ? "Flagged: the flag decides the colour until it is removed." : s.reasonText}
           </p>
+          {s.milestoneKey === CHARTER_MILESTONE_KEY ? <CharterLink details={raw.details} onOpen={openCharter} /> : null}
           {s.reason === "DATE_PASSED_AUTO" && !readOnly ? (
             <div className="flex items-center gap-2 rounded-md border border-[var(--state-d-border)] bg-[var(--state-d-bg)] px-2.5 py-2 text-xs text-[var(--state-d-fg)] state-d">
               <span className="flex-1">This date passed by itself. Did it really happen?</span>

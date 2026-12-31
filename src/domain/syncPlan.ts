@@ -241,6 +241,7 @@ function describeConfigChange(before: FieldConfig | undefined, after: FieldConfi
   const a = before?.unit ?? "";
   const b = after?.unit ?? "";
   if (a !== b) return a && b ? `Unit: "${a}" → "${b}"` : b ? `Unit: now "${b}"` : `Unit "${a}" removed`;
+  if (Boolean(before?.optional) !== Boolean(after?.optional)) return after?.optional ? "Now optional" : "No longer optional";
   return "Settings updated";
 }
 

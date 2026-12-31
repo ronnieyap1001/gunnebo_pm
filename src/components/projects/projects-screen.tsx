@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { CirclePause, Plus, Search, X } from "lucide-react";
+import { isCharterField } from "@/domain/charter";
 import type { ProjectField, ProjectStatus, Ymd } from "@/domain/types";
 import type { ProjectListRow } from "@/server/queries";
 import { useHotkeys } from "@/lib/hotkeys";
@@ -92,6 +93,8 @@ export function ProjectsScreen({ rows: serverRows, takenCodes, columns, formFiel
   // A row whose status was just changed stays in view (e.g. set to Closed under "Active") until the filter changes.
   const [pinned, setPinned] = useState<ReadonlySet<string>>(() => new Set());
   const rows = useMemo(() => serverRows.map((r) => edited[r.id] ?? r), [serverRows, edited]);
+  // The Project Charter's own fields are filled in on the project's Charter tab, not when it is created.
+  const newProjectFields = useMemo(() => formFields.filter((f) => !isCharterField(f)), [formFields]);
   const fieldsById = useMemo(() => Object.fromEntries(formFields.map((f) => [f.id, f])), [formFields]);
 
   const saveRow = useCallback<SaveRow>(async (projectId, patch) => {
@@ -396,7 +399,7 @@ export function ProjectsScreen({ rows: serverRows, takenCodes, columns, formFiel
       <NewProjectDialog
         open={newOpen}
         onOpenChange={setNewOpen}
-        fields={formFields}
+        fields={newProjectFields}
         takenCodes={takenCodes}
         milestoneCount={milestoneCount}
         today={today}

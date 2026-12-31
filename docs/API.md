@@ -60,6 +60,7 @@ Every service takes `ctx` first and throws `AppError(code, message, details?)`.
 - `exportTemplate(repo, exportedAt?)`
 - `previewImport(ctx, json, {reason?}?) → summary`
 - `startImport(ctx, json, {reason: 'import' | 'seed' | 'reset'}) → {total, summary}`
+- `startAddCharter(ctx) → {total, summary}`: the current template plus the Project Charter (`withCharter` in `src/domain/charter.ts`), as an import job; finish it with `continueImport`.
 - `startSeed(ctx)`, `startResetTemplate(ctx)`, `continueImport(ctx, opId, {driver?}?) → JobStepResult`
 
 **Settings and maintenance**

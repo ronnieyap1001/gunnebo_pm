@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { Archive, Lock, TriangleAlert, X } from "lucide-react";
-import type { FieldType } from "@/domain/types";
-import { FIELD_TYPES } from "@/domain/types";
+import { CHARTER_SECTION_LABELS } from "@/domain/charter";
+import type { CharterSection, FieldType } from "@/domain/types";
+import { CHARTER_SECTIONS, FIELD_TYPES } from "@/domain/types";
 import { FIELD_TYPE_META } from "@/domain/fieldTypes";
 import type { ProjectFieldRow } from "@/server/queries";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { SidePanel } from "@/components/shell/side-panel";
 import { DefinitionEditor, type DefPatch } from "./definition-editor";
@@ -32,6 +34,9 @@ export const FIELD_TYPES_FOR_FIELDS: FieldType[] = FIELD_TYPES.filter((t) => t !
 export const SYSTEM_FIELD_TYPES: FieldType[] = ["DROPDOWN", "MULTIPLE"];
 export const SYSTEM_FIELD_NOTE =
   "Used by the Portfolio filters: it can be renamed and its choices edited, and switch between Dropdown and Multiple, but it can't be archived.";
+
+/** The "Filled in under" option for ordinary project details (config.charter not set). */
+const DETAILS = "DETAILS";
 
 export function FieldPanel({
   row,
@@ -129,6 +134,29 @@ export function FieldPanel({
             />
           )}
         />
+
+        {system ? null : (
+          <div className="space-y-1.5">
+            <Label htmlFor="field-place">Filled in under</Label>
+            <Select
+              value={row.config.charter ?? DETAILS}
+              onValueChange={(v) => onSave(row, { config: { ...row.config, charter: v === DETAILS ? undefined : (v as CharterSection) } })}
+            >
+              <SelectTrigger id="field-place" className="h-8 w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={DETAILS}>Project details</SelectItem>
+                {CHARTER_SECTIONS.map((s) => (
+                  <SelectItem key={s} value={s}>
+                    Project Charter · {CHARTER_SECTION_LABELS[s]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">Project details show in the charter too, so nothing is typed twice.</p>
+          </div>
+        )}
 
         <div className="flex items-start justify-between gap-3 rounded-md border p-3">
           <div className="space-y-0.5">

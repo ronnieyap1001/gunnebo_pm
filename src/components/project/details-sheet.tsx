@@ -1,5 +1,6 @@
 "use client";
 
+import { CHARTER_MILESTONE_KEY, inProjectDetails } from "@/domain/charter";
 import { PROJECT_STATUS_LABEL } from "@/domain/types";
 import { useEffect, useState } from "react";
 import { Check, ChevronsUpDown, Loader2, Plus, X } from "lucide-react";
@@ -25,10 +26,11 @@ const CODE_PATTERN = /^[A-Z0-9][A-Z0-9-]{1,19}$/;
  * logged in History.
  */
 export function DetailsSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
-  const { raw, projectId } = useProject();
+  const { raw, view, projectId, openCharter } = useProject();
   const pending = usePendingWrites(projectId);
   const p = raw.project;
-  const fields = raw.details.filter((d) => !d.archived);
+  const hasCharter = view.steps.some((s) => s.milestoneKey === CHARTER_MILESTONE_KEY);
+  const fields = raw.details.filter((d) => !d.archived && inProjectDetails(d, hasCharter));
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -46,8 +48,14 @@ export function DetailsSheet({ open, onOpenChange }: { open: boolean; onOpenChan
           </SheetDescription>
         </SheetHeader>
         <div className="relative min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-          <CodeField key={`code-${p.code}`} />
-          <NameField key={`name-${p.name}`} />
+          <div className="space-y-1.5">
+            <Label htmlFor="project-code">Code</Label>
+            <CodeField key={`code-${p.code}`} id="project-code" />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="project-name">Name</Label>
+            <NameField key={`name-${p.name}`} id="project-name" />
+          </div>
           <div className="space-y-1.5">
             <Label htmlFor="project-status">Status</Label>
             <StatusField />
@@ -58,6 +66,22 @@ export function DetailsSheet({ open, onOpenChange }: { open: boolean; onOpenChan
               <DetailField key={d.fieldId} d={d} />
             ))}
           </div>
+          {hasCharter ? (
+            <p className="border-t pt-4 text-xs text-muted-foreground">
+              Purpose, scope, budget, risks and people are in the{" "}
+              <button
+                type="button"
+                className="font-medium text-foreground underline underline-offset-4 hover:no-underline"
+                onClick={() => {
+                  onOpenChange(false);
+                  openCharter();
+                }}
+              >
+                Project Charter
+              </button>
+              .
+            </p>
+          ) : null}
         </div>
       </SheetContent>
     </Sheet>
@@ -82,7 +106,7 @@ function StatusField() {
   );
 }
 
-function CodeField() {
+export function CodeField({ id }: { id: string }) {
   const { raw, api } = useProject();
   const [code, setCode] = useState(raw.project.code);
   const [error, setError] = useState<string | null>(null);
@@ -105,10 +129,9 @@ function CodeField() {
 
   return (
     <div className="space-y-1.5">
-      <Label htmlFor="project-code">Code</Label>
       <div className="relative">
         <Input
-          id="project-code"
+          id={id}
           value={code}
           onChange={(e) => {
             setCode(e.target.value.toUpperCase());
@@ -122,20 +145,20 @@ function CodeField() {
             }
           }}
           aria-invalid={Boolean(error) || invalid || undefined}
-          aria-describedby="project-code-help"
+          aria-describedby={`${id}-help`}
           className="font-mono uppercase"
           maxLength={20}
         />
         {saving ? <Loader2 className="absolute top-2 right-2 size-4 animate-spin text-muted-foreground" aria-label="Saving" /> : null}
       </div>
-      <p id="project-code-help" className={cn("text-xs", error ? "text-destructive" : "text-muted-foreground")}>
+      <p id={`${id}-help`} className={cn("text-xs", error ? "text-destructive" : "text-muted-foreground")}>
         {error ?? "Unique. Suffixes like C0822-SP1 are fine. Old codes stay in History."}
       </p>
     </div>
   );
 }
 
-function NameField() {
+export function NameField({ id }: { id: string }) {
   const { raw, api } = useProject();
   const [name, setName] = useState(raw.project.name);
   const [error, setError] = useState<string | null>(null);
@@ -152,9 +175,8 @@ function NameField() {
   }
   return (
     <div className="space-y-1.5">
-      <Label htmlFor="project-name">Name</Label>
       <Input
-        id="project-name"
+        id={id}
         value={name}
         onChange={(e) => {
           setName(e.target.value);
@@ -195,7 +217,7 @@ function DetailField({ d }: { d: DetailDTO }) {
 }
 
 /** Searchable single / multiple choice with "Add 'X'" for a new option (added to the field for every project). */
-function ChoiceField({ id, d, onSave }: { id: string; d: DetailDTO; onSave: (v: Value | null) => void }) {
+export function ChoiceField({ id, d, onSave }: { id: string; d: DetailDTO; onSave: (v: Value | null) => void }) {
   const { api } = useProject();
   const multiple = d.fieldType === "MULTIPLE";
   const [open, setOpen] = useState(false);

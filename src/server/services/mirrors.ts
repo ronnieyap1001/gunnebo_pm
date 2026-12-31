@@ -5,7 +5,7 @@ import "server-only";
  */
 import { buildCell, cellState } from "@/domain/cells";
 import { formatValue } from "@/domain/format";
-import { computeProgress, currentNodeIds, flowOrder } from "@/domain/graph";
+import { computeProgress, currentNodeIds, flowOrder, isSkippedOptional } from "@/domain/graph";
 import { deriveState, type DerivedState } from "@/domain/state";
 import { stableStringify } from "@/domain/syncPlan";
 import type {
@@ -95,7 +95,13 @@ export interface ProgressInfo {
 }
 
 export function progressOfCells(cells: Record<string, Cell>, day: DayContext): ProgressInfo {
-  return computeProgress(Object.values(cells).map((c) => cellState(c, day).state));
+  let skipped = 0;
+  const states = Object.values(cells).map((c) => {
+    const { state } = cellState(c, day);
+    if (isSkippedOptional(state, c.op)) skipped++;
+    return state;
+  });
+  return computeProgress(states, skipped);
 }
 
 /** Step ids in flow order (Kahn over the project's active arrows, tie-break order, name, id). */
@@ -111,7 +117,7 @@ export function currentOfCells(cells: Record<string, Cell>, flow: Flow, day: Day
   const ids = order ?? cellFlowOrder(cells, flow);
   const states: Record<string, State> = {};
   for (const id of ids) if (cells[id]) states[id] = cellState(cells[id], day).state;
-  return currentNodeIds(ids, states, flow.edges);
+  return currentNodeIds(ids, states, flow.edges, new Set(ids.filter((id) => cells[id]?.op)));
 }
 
 export function cellsEqual(a: Record<string, Cell>, b: Record<string, Cell>): boolean {

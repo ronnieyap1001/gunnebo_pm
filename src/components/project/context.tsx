@@ -22,6 +22,8 @@ export interface ProjectContextValue {
    */
   openStep: (id: string | null, section?: PanelSection, opts?: { focus?: boolean }) => void;
   selectedId: string | null;
+  /** Shows the Charter tab (projects whose flow has the Project Charter milestone). */
+  openCharter: () => void;
   /** Pans the canvas to a node (no-op outside the flow view). */
   centerOn: (id: string) => void;
 }

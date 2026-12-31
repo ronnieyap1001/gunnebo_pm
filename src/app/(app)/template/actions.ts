@@ -28,7 +28,7 @@ import {
   updateMilestone,
 } from "@/server/services/library";
 import { continueSync, listSyncTargets, startSyncDefaults, type SyncTarget } from "@/server/services/sync";
-import { continueImport, previewImport, startImport } from "@/server/services/templateIo";
+import { continueImport, previewImport, startAddCharter, startImport } from "@/server/services/templateIo";
 
 export type ImportSummary = ImportPlan["summary"];
 
@@ -51,7 +51,7 @@ const MilestonePatchSchema = z.object({
   description: z.string().max(10_000).optional(),
   fieldType: FieldTypeSchema.optional(),
   choices: z.array(ChoiceSchema).max(200).optional(),
-  config: z.object({ unit: z.string().max(200).optional() }).optional(),
+  config: z.object({ unit: z.string().max(200).optional(), optional: z.boolean().optional() }).optional(),
 });
 const NewMilestone = z.object({
   name: z.string().max(2000),
@@ -227,6 +227,14 @@ export async function previewImportAction(opId: string, text: unknown): Promise<
 /** Saves a snapshot of the current template, plans the import and stores it as job `opId`. */
 export async function startImportAction(opId: string, text: unknown): Promise<ActionResult<{ total: number; summary: ImportSummary }>> {
   return runAction(opId, (ctx) => startImport(ctx, importText(text), { reason: "import" }));
+}
+
+/**
+ * Adds the Project Charter (optional first milestone and its project fields) to the template, as an import job that
+ * continueImportAction finishes. The current template is saved in History first.
+ */
+export async function startAddCharterAction(opId: string): Promise<ActionResult<{ total: number; summary: ImportSummary }>> {
+  return runAction(opId, (ctx) => startAddCharter(ctx));
 }
 
 /**

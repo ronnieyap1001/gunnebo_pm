@@ -1,6 +1,8 @@
+import { inProjectDetails } from "@/domain/charter";
 import { formatInstant } from "@/domain/dates";
 import { toActionError } from "@/server/actions/run";
 import { userOrNull } from "@/server/auth/session";
+import { charterForExport } from "@/server/export/charter";
 import { buildProjectXlsx, exportFileName, type ProjectExportInput } from "@/server/export/projectXlsx";
 import { getDay, getProjectHistory, getProjectPageData, type HistoryItemDTO } from "@/server/queries";
 import { getRepo } from "@/server/repo";
@@ -20,7 +22,7 @@ function size(bytes: number | null | undefined): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** The project as an .xlsx file: Summary, Milestones (flow order, state colours), History (newest first), Files & links. */
+/** The project as an .xlsx file: Summary, Project Charter (when its flow has one), Milestones (flow order, state colours), History (newest first), Files & links. */
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!(await userOrNull())) return json({ ok: false, error: "Session expired. Sign in again", code: "SESSION" }, 401);
   const { id } = await params;
@@ -51,16 +53,21 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     }
     const at = (iso: string | null) => (iso ? formatInstant(iso, tz) : "");
 
+    const charter = charterForExport(data);
     const input: ProjectExportInput = {
       project: {
         code: data.project.code,
         name: data.project.name,
         status: data.project.statusLabel,
-        details: data.details.filter((d) => !d.archived || !d.empty).map((d) => ({ label: d.label, value: d.empty ? "" : d.display })),
+        // The charter sheet has no archived fields, so any that still hold a value are listed here.
+        details: data.details
+          .filter((d) => (d.archived ? !d.empty : inProjectDetails(d, charter !== null)))
+          .map((d) => ({ label: d.label, value: d.empty ? "" : d.display })),
         progress: { done: data.progress.done, applicable: data.progress.applicable, pct: data.progress.pct },
         counts: data.progress.counts,
         exportedAt: `${formatInstant(new Date().toISOString(), tz)} (${tz})`,
       },
+      charter,
       steps: data.steps.map((s) => ({
         seq: s.seq,
         name: s.name,

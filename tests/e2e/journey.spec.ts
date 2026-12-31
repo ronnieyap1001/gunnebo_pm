@@ -277,6 +277,51 @@ test("the Gantt: add tasks and a subtask, edit, indent, delete and restore, expo
   expect((await res.body()).subarray(0, 2).toString("latin1")).toBe("PK");
 });
 
+test("the Project Charter: add it to the template, sync, fill it in; it shares its data and is optional", async ({ page }) => {
+  await signIn(page);
+  await page.goto(projectUrl);
+  const progress = await page.getByText(/ \/ 63 done/).innerText();
+  await expect(page.getByRole("tab", { name: "Charter" })).toHaveCount(0);
+
+  await page.goto("/template");
+  await page.getByRole("button", { name: "Add Project Charter" }).click();
+  await expect(page.getByText("Project Charter added to the template")).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByRole("button", { name: "Add Project Charter" })).toHaveCount(0);
+  await expect(page.getByText("65 milestones")).toBeVisible();
+  await expect(page.locator(".react-flow__node", { hasText: "Project Charter" })).toContainText("optional");
+  await page.getByRole("button", { name: "Sync all projects" }).last().click();
+  await page.getByRole("button", { name: /^Sync 1 project/ }).click();
+  await expect(page.getByText("Synced 1 project")).toBeVisible({ timeout: 90_000 });
+
+  // It is the first milestone, but nobody started it: the progress is the same as before.
+  await page.goto(projectUrl);
+  await expect(page.locator("tbody tr").first()).toContainText("Project Charter");
+  await expect(page.getByText(progress, { exact: true })).toBeVisible();
+
+  await page.getByRole("tab", { name: "Charter" }).click();
+  await expect(page.getByText("0 of 23 filled")).toBeVisible();
+  await page.getByRole("textbox", { name: "Business need" }).fill("Replace the old gates.");
+  await page.getByRole("textbox", { name: "Business need" }).blur();
+  await expect(page.getByText("1 of 23 filled")).toBeVisible();
+  await page.getByRole("textbox", { name: "Site / country" }).fill("London, UK");
+  await page.getByRole("textbox", { name: "Site / country" }).blur();
+  await page.getByRole("button", { name: /^ETA: no value yet/ }).click();
+  await page.getByRole("textbox", { name: "ETA: date" }).fill("1 Feb 2027");
+  await page.getByRole("textbox", { name: "ETA: date" }).press("Enter");
+  await expect(page.getByRole("button", { name: /^ETA: .*1 Feb 2027/ })).toBeVisible();
+  await page.getByRole("radio", { name: "Drafting" }).click();
+  await expect(page.getByText(/ \/ 64 done/)).toBeVisible();
+  await expect(page.getByText("Saving…")).toBeHidden({ timeout: 30_000 });
+
+  // The same data in Edit details and in the List, after a fresh load.
+  await page.goto(projectUrl);
+  await expect(page.locator("tr", { has: page.getByRole("button", { name: "ETA", exact: true }) })).toContainText("1 Feb 2027");
+  await page.getByRole("button", { name: "Edit details" }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByRole("textbox", { name: "Site / country" })).toHaveValue("London, UK");
+  await expect(sheet.getByText("Business need")).toHaveCount(0);
+});
+
 test("signed-out requests to data routes are refused", async ({ request }) => {
   const res = await request.get("/api/export/project/anything", { maxRedirects: 0 });
   expect(res.status()).toBe(401);

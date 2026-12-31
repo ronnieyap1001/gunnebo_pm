@@ -56,9 +56,20 @@ export interface Choice {
   archived?: boolean;
 }
 
+/** Headings of the Project Charter, in the order the charter shows them. */
+export const CHARTER_SECTIONS = ["PURPOSE", "SCOPE", "BUDGET", "RISK", "PEOPLE", "APPROVAL"] as const;
+export type CharterSection = (typeof CHARTER_SECTIONS)[number];
+
 export interface FieldConfig {
   /** Unit shown after plain numbers, e.g. "pcs". */
   unit?: string;
+  /**
+   * Milestones and steps: not compulsory. Until it is started it is left out of progress and of the current
+   * milestones, and it never holds up the milestones after it.
+   */
+  optional?: boolean;
+  /** Project fields: collected in the Project Charter, under this heading, instead of in Project details. */
+  charter?: CharterSection;
 }
 
 /** Calendar date as 'YYYY-MM-DD'. Never converted to a Date for comparisons. */
@@ -224,6 +235,8 @@ export interface Cell {
   c?: Iso;
   /** Flow-order tie-break. */
   o?: number;
+  /** Optional milestone (see FieldConfig.optional). */
+  op?: boolean;
 }
 
 export interface Project {

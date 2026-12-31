@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useReactFlow } from "@xyflow/react";
 import { toast } from "sonner";
 import { Archive, Copy, CornerDownRight, List, Maximize, PanelRight, Plus, Trash2, Workflow } from "lucide-react";
+import { CHARTER_MILESTONE_KEY } from "@/domain/charter";
 import { FIELD_TYPE_META } from "@/domain/fieldTypes";
 import { wouldCreateCycle } from "@/domain/graph";
 import { autoLayout } from "@/domain/layout";
@@ -43,6 +44,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { CanvasArchiveConfirm } from "./archive-confirm";
+import { CharterStrip } from "./charter-strip";
 import { ConnectionFeedback } from "./connection-feedback";
 import { EDGE_TOOL_CLASS, EdgeTools, type EdgeSpot } from "./edge-tools";
 import { ImportDialog } from "./import-dialog";
@@ -160,7 +162,17 @@ function TemplateEditor({ view, initialSelectedId, resume, initialView = "flow" 
     window.setTimeout(() => fitAll(), 250);
   }, [fitAll]);
 
-  const jobs = useTemplateJobs({ resume, onImported: fitSoon });
+  /** The new Project Charter at the top of the flow, at a readable size (fitting 65 cards would make it a dot). */
+  const showCharterSoon = useCallback(() => {
+    window.setTimeout(() => {
+      const row = stateRef.current.rows.find((r) => r.key === CHARTER_MILESTONE_KEY);
+      const p = row && stateRef.current.positions[row.id];
+      if (p) rf.setCenter(p.x + NODE_W / 2, p.y + NODE_H / 2 + 200, { zoom: 1, duration: 300 });
+      else fitAll();
+    }, 250);
+  }, [fitAll, rf]);
+
+  const jobs = useTemplateJobs({ resume, onImported: (charter) => (charter ? showCharterSoon() : fitSoon()) });
 
   // ---------------------------------------------------------------------------
   // Derived canvas data
@@ -912,6 +924,9 @@ function TemplateEditor({ view, initialSelectedId, resume, initialView = "flow" 
       />
       <div className="relative flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
+          {view.charter === "missing" && !empty ? (
+            <CharterStrip onAdd={() => void jobs.addCharter()} pending={jobs.addingCharter} disabled={jobs.running} />
+          ) : null}
           {viewMode === "list" ? (
             <TemplateListView
               rows={state.rows}

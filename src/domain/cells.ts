@@ -84,6 +84,7 @@ export function buildCell(step: Step, attachmentCount: number): Cell {
   if (step.valueSetAt) cell.vs = step.valueSetAt;
   if (step.stateChangedAt) cell.c = step.stateChangedAt;
   if (typeof step.order === "number") cell.o = step.order;
+  if (step.config?.optional) cell.op = true;
   return cell;
 }
 

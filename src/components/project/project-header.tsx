@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronUp,
   FileSpreadsheet,
+  FileText,
   GitBranch,
   History,
   List,
@@ -19,6 +20,7 @@ import {
   Workflow,
   X,
 } from "lucide-react";
+import { CHARTER_MILESTONE_KEY } from "@/domain/charter";
 import { STATE_META } from "@/domain/state";
 import type { ProjectStatus, State } from "@/domain/types";
 import { cn } from "@/lib/utils";
@@ -186,9 +188,12 @@ export function ProjectHeader({
     <div role="tablist" aria-label="View" className="inline-flex shrink-0 rounded-md border p-0.5">
       {(
         [
-          { m: "list", label: "List", icon: List, key: "V" },
-          { m: "flow", label: "Flow", icon: Workflow, key: "V" },
-          { m: "history", label: "History", icon: History, key: "H" },
+          { m: "list", label: "List", icon: List, tip: "Flow / List", key: "V" },
+          { m: "flow", label: "Flow", icon: Workflow, tip: "Flow / List", key: "V" },
+          ...(view.steps.some((s) => s.milestoneKey === CHARTER_MILESTONE_KEY)
+            ? [{ m: "charter", label: "Charter", icon: FileText, tip: "Project Charter", key: null } as const]
+            : []),
+          { m: "history", label: "History", icon: History, tip: "History", key: "H" },
         ] as const
       ).map((v) => (
         <Tooltip key={v.m}>
@@ -208,7 +213,7 @@ export function ProjectHeader({
             </button>
           </TooltipTrigger>
           <TooltipContent>
-            {v.m === "history" ? "History" : "Flow / List"} <Kbd>{v.key}</Kbd>
+            {v.tip} {v.key ? <Kbd>{v.key}</Kbd> : null}
           </TooltipContent>
         </Tooltip>
       ))}

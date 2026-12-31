@@ -157,7 +157,7 @@ export function FlowView({
     return view.steps.map((s) => {
       const data: NodeCardData = {
         name: s.name,
-        value: s.shortDisplay,
+        value: s.config.optional && s.value === null && s.state === "NOT_STARTED" ? "Optional" : s.shortDisplay,
         state: s.state,
         mode: "project",
         seq: s.seq,

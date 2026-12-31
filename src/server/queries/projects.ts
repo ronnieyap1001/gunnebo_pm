@@ -8,7 +8,7 @@ import "server-only";
 import { cellState } from "@/domain/cells";
 import { FIELD_TYPE_META } from "@/domain/fieldTypes";
 import { formatValue } from "@/domain/format";
-import { computeProgress, currentNodeIds, flowOrder, isActiveEdge, predecessorsOf, successorsOf } from "@/domain/graph";
+import { computeProgress, currentNodeIds, flowOrder, isActiveEdge, isSkippedOptional, predecessorsOf, successorsOf } from "@/domain/graph";
 import type {
   Attachment,
   Choice,
@@ -272,7 +272,8 @@ export function buildProjectPage(input: {
   const derived = new Map(steps.map((s) => [s.id, stepState(s, counts[s.id] ?? 0, day)]));
   const states: Record<string, State> = {};
   for (const [id, d] of derived) states[id] = d.state;
-  const current = currentNodeIds(order, states, edges);
+  const optionalIds = new Set(steps.filter((s) => s.config?.optional).map((s) => s.id));
+  const current = currentNodeIds(order, states, edges, optionalIds);
   const currentSet = new Set(current);
   const msById = new Map(template.milestones.map((m) => [m.id, m]));
 
@@ -349,7 +350,10 @@ export function buildProjectPage(input: {
     flow: { nodes, edges },
     notes: notes.map(noteDTO),
     attachments: input.attachments.filter((a) => !a.archived).sort(byCreatedDesc).map(attachmentDTO),
-    progress: computeProgress(order.map((id) => states[id])),
+    progress: computeProgress(
+      order.map((id) => states[id]),
+      order.filter((id) => isSkippedOptional(states[id], optionalIds.has(id))).length,
+    ),
     currentIds: current,
     sync: {
       pendingCount: p.setup === "READY" ? preview.pendingCount : 0,

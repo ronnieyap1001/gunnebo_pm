@@ -150,13 +150,24 @@ function isOpen(s: State): boolean {
   return s !== "DONE" && s !== "NOT_APPLICABLE";
 }
 
+/** An optional milestone nobody has started: it doesn't count for progress and is not a current milestone. */
+export function isSkippedOptional(state: State, optional: boolean | undefined): boolean {
+  return optional === true && state === "NOT_STARTED";
+}
+
 /**
  * The "current" milestones: open nodes whose active predecessors are all cleared, where
- * cleared(n) = DONE, or N/A with all of its own predecessors cleared (N/A nodes are see-through).
+ * cleared(n) = DONE, or N/A or optional with all of its own predecessors cleared (those nodes are see-through).
+ * An optional node is itself current only once it has been started.
  * Only edges between the given nodes count. A node without a state is treated as NOT_STARTED.
  * Returns ids in the order of `nodeIds`.
  */
-export function currentNodeIds(nodeIds: string[], states: Record<string, State>, edges: FlowEdge[]): string[] {
+export function currentNodeIds(
+  nodeIds: string[],
+  states: Record<string, State>,
+  edges: FlowEdge[],
+  optionalIds: ReadonlySet<string> = new Set(),
+): string[] {
   const set = new Set(nodeIds);
   const preds = new Map<string, string[]>();
   for (const id of set) preds.set(id, []);
@@ -177,7 +188,7 @@ export function currentNodeIds(nodeIds: string[], states: Record<string, State>,
     const s = stateOf(id);
     let result: boolean;
     if (s === "DONE") result = true;
-    else if (s === "NOT_APPLICABLE") result = preds.get(id)!.every(cleared);
+    else if (s === "NOT_APPLICABLE" || optionalIds.has(id)) result = preds.get(id)!.every(cleared);
     else result = false;
     visiting.delete(id);
     memo.set(id, result);
@@ -188,6 +199,7 @@ export function currentNodeIds(nodeIds: string[], states: Record<string, State>,
   const emitted = new Set<string>();
   for (const id of nodeIds) {
     if (emitted.has(id)) continue;
+    if (isSkippedOptional(stateOf(id), optionalIds.has(id))) continue;
     if (isOpen(stateOf(id)) && preds.get(id)!.every(cleared)) {
       out.push(id);
       emitted.add(id);
@@ -196,8 +208,14 @@ export function currentNodeIds(nodeIds: string[], states: Record<string, State>,
   return out;
 }
 
-/** Progress over the given (active) nodes: done / applicable, where applicable excludes N/A. */
-export function computeProgress(states: State[]): {
+/**
+ * Progress over the given (active) nodes: done / applicable, where applicable excludes N/A and the
+ * `skippedOptional` nodes (optional and not started, see isSkippedOptional; they stay in `counts`).
+ */
+export function computeProgress(
+  states: State[],
+  skippedOptional = 0,
+): {
   done: number;
   applicable: number;
   pct: number;
@@ -206,7 +224,7 @@ export function computeProgress(states: State[]): {
   const counts = Object.fromEntries(STATES.map((s) => [s, 0])) as Record<State, number>;
   for (const s of states) counts[s] = (counts[s] ?? 0) + 1;
   const done = counts.DONE;
-  const applicable = states.length - counts.NOT_APPLICABLE;
+  const applicable = states.length - counts.NOT_APPLICABLE - skippedOptional;
   const pct = applicable === 0 ? 0 : Math.floor((100 * done) / applicable);
   return { done, applicable, pct, counts };
 }

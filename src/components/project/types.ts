@@ -130,4 +130,4 @@ export interface ProjectView {
   currentIds: string[];
 }
 
-export type ProjectViewMode = "flow" | "list" | "history";
+export type ProjectViewMode = "flow" | "list" | "charter" | "history";

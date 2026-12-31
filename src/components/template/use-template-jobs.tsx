@@ -13,6 +13,7 @@ import {
   continueSyncAction,
   listSyncTargetsAction,
   previewImportAction,
+  startAddCharterAction,
   startImportAction,
   startSyncDefaultsAction,
   type ImportSummary,
@@ -69,8 +70,8 @@ export function useTemplateJobs({
   onImported,
 }: {
   resume: { opId: string; kind: ResumableKind } | null;
-  /** Called after an import finished (the page data has been refreshed by then). */
-  onImported: () => void;
+  /** Called after an import finished (the page data has been refreshed by then); `charter`: it added the Project Charter. */
+  onImported: (charter: boolean) => void;
 }) {
   const [progress, setProgress] = useState<ProgressView | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
@@ -79,10 +80,12 @@ export function useTemplateJobs({
   const [syncTargets, setSyncTargets] = useState<SyncTarget[] | null>(null);
   const [checkingSync, setCheckingSync] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [addingCharter, setAddingCharter] = useState(false);
   const busy = useRef(false);
   const pendingImport = useRef<{ text: string; fileName: string; opId: string; summary: ImportSummary } | null>(null);
   const onImportedRef = useRef(onImported);
   onImportedRef.current = onImported;
+  const askSyncAllRef = useRef<() => Promise<void>>(async () => {});
 
   const report = useCallback((p: JobProgress, prefix = "", base = 0, of = 1) => {
     setProgress((v) => (v ? { ...v, message: prefix ? `${prefix}: ${p.message}` : p.message, fraction: (base + (p.fraction ?? 0)) / of } : v));
@@ -99,31 +102,37 @@ export function useTemplateJobs({
   // -------------------------------------------------------------------------
 
   const runImportJob = useCallback(
-    async (opId: string, summary: ImportSummary | null) => {
+    async (opId: string, summary: ImportSummary | null, charter = false) => {
       if (busy.current) return;
       busy.current = true;
       setJobParam({ opId, kind: "import" });
-      setProgress({ title: "Importing the template", message: "Starting…", fraction: 0 });
+      setProgress({ title: charter ? "Adding the Project Charter" : "Importing the template", message: "Starting…", fraction: 0 });
       const r = await runJob(jobStep((driver) => continueImportAction(opId, driver)), { onProgress: (p) => report(p) });
       busy.current = false;
       if (!r.ok && r.code === "STALE_DEPLOYMENT") return reloadToContinue();
       setProgress(null);
       setJobParam(null);
       if (!r.ok) {
-        const retry = () => void runImportJob(opId, summary);
+        const retry = () => void runImportJob(opId, summary, charter);
         if (r.code === "SESSION") reportFailure(r, retry);
         // No such job (e.g. an old ?job= link): nothing to continue.
         else if (r.code === "NOT_FOUND" || r.code === "VALIDATION") reportFailure(r);
         else
-          toast.error("The import stopped before it finished", {
+          toast.error(charter ? "The Project Charter is not completely added yet" : "The import stopped before it finished", {
             description: `${r.error} Press Continue to finish it; nothing is applied twice.`,
             duration: Infinity,
             action: { label: "Continue", onClick: retry },
           });
         return;
       }
-      toast.success("Template imported", { description: summary ? summaryLine(summary) : "Projects change when you Sync them." });
-      onImportedRef.current();
+      if (charter)
+        toast.success("Project Charter added to the template", {
+          description: "New projects start with it. Sync your projects to add it to the ones you already have.",
+          duration: 20_000,
+          action: { label: "Sync all projects", onClick: () => void askSyncAllRef.current() },
+        });
+      else toast.success("Template imported", { description: summary ? summaryLine(summary) : "Projects change when you Sync them." });
+      onImportedRef.current(charter);
     },
     [report, reloadToContinue],
   );
@@ -194,6 +203,20 @@ export function useTemplateJobs({
     await runImportJob(p.opId, s.data.summary);
   }, [runImportJob]);
 
+  /** Adds the Project Charter milestone and its fields (the template file's import job, prepared on the server). */
+  const addCharter = useCallback(async () => {
+    if (busy.current) return;
+    const opId = newOpId();
+    setAddingCharter(true);
+    const s = await withRetry(() => startAddCharterAction(opId));
+    setAddingCharter(false);
+    if (!s.ok) {
+      reportFailure(s);
+      return;
+    }
+    await runImportJob(opId, s.data.summary, true);
+  }, [runImportJob]);
+
   const cancelImport = useCallback(() => {
     pendingImport.current = null;
     setPreview(null);
@@ -218,6 +241,7 @@ export function useTemplateJobs({
     }
     setSyncTargets(r.data);
   }, []);
+  askSyncAllRef.current = askSyncAll;
 
   const syncAll = useCallback(
     async (targets: SyncTarget[]) => {
@@ -349,6 +373,8 @@ export function useTemplateJobs({
     chooseImportFile,
     confirmImport,
     cancelImport,
+    addCharter,
+    addingCharter,
     syncTargets,
     checkingSync,
     askSyncAll,

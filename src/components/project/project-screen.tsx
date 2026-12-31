@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useStore } from "zustand";
+import { CHARTER_MILESTONE_KEY } from "@/domain/charter";
 import { todayIn } from "@/domain/dates";
 import type { ProjectPageData } from "@/server/queries";
 import { continueCreateAction } from "@/app/(app)/projects/[id]/actions";
@@ -16,6 +17,7 @@ import { EmptyState } from "@/components/common/empty-state";
 import { ProgressDialog } from "@/components/common/progress-dialog";
 import { FlowProvider, useFlowControls } from "@/components/flow/flow-canvas";
 import { AddStepDialog, type AddStepRequest } from "./add-step-dialog";
+import { CharterView } from "./charter-view";
 import { ProjectContextProvider, type PanelSection, type ProjectContextValue } from "./context";
 import { derive, toRaw } from "./derive";
 import { DetailsSheet } from "./details-sheet";
@@ -45,6 +47,13 @@ export interface ProjectScreenProps {
   resumeSyncJob: string | null;
   setupJob: string | null;
 }
+
+const MODE_LABELS: Record<ProjectViewMode, string> = {
+  flow: "Flow chart",
+  list: "Milestone list",
+  charter: "Project Charter",
+  history: "History",
+};
 
 export function ProjectScreen(props: ProjectScreenProps) {
   return (
@@ -146,6 +155,11 @@ function ProjectScreenInner({ data, readAt, timeZone, displayName, initialView, 
   );
 
   const centerOn = useCallback((id: string) => controls.centerOn(id), [controls]);
+  /** The Charter tab, without the milestone panel (the tab shows the milestone's status itself). */
+  const openCharter = useCallback(() => {
+    openStep(null);
+    setMode("charter");
+  }, [openStep, setMode]);
 
   // ---------------------------------------------------------------------------
   // Fresh data: on focus / tab visible, and when the date changes in the app's time zone (colours flip at midnight).
@@ -306,11 +320,13 @@ function ProjectScreenInner({ data, readAt, timeZone, displayName, initialView, 
     readOnly: raw.project.archived || raw.project.setup !== "READY",
     openStep,
     selectedId,
+    openCharter,
     centerOn,
   };
 
   const suggestClose = (raw.suggestClose || closeAsked) && !closeDismissed;
   const selected = selectedId ? view.byId.get(selectedId) : undefined;
+  const charterStep = view.steps.find((s) => s.milestoneKey === CHARTER_MILESTONE_KEY);
 
   return (
     <ProjectContextProvider value={ctx}>
@@ -333,13 +349,21 @@ function ProjectScreenInner({ data, readAt, timeZone, displayName, initialView, 
           onDismissClose={() => setCloseDismissed(true)}
         />
         <div className="relative flex min-h-0 flex-1">
-          <main className="flex min-w-0 flex-1 flex-col" aria-label={mode === "flow" ? "Flow chart" : mode === "list" ? "Milestone list" : "History"}>
+          <main className="flex min-w-0 flex-1 flex-col" aria-label={MODE_LABELS[mode]}>
             {raw.project.setup !== "READY" ? (
               <SetupPending setupJob={setupJob} onDone={() => router.refresh()} onArchive={() => setArchiveAsk(true)} />
             ) : mode === "flow" ? (
               <FlowView initialFocusId={selectedId} hotkeysEnabled={!overlay} onAddStep={(r) => setAddReq(r)} />
             ) : mode === "list" ? (
               <ListView hotkeysEnabled={!overlay} />
+            ) : mode === "charter" ? (
+              charterStep ? (
+                <CharterView step={charterStep} />
+              ) : (
+                <EmptyState title="This project has no Project Charter">
+                  Add it to the template in Template Flow, then use Sync from template here.
+                </EmptyState>
+              )
             ) : (
               <HistoryView />
             )}
