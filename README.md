@@ -167,7 +167,8 @@ old and new date, reason and time. Typing over the due date is a correction: the
 
 **Record progress**: on the task's card, type under **Latest progress** and click **Record progress** or press **Ctrl +
 Enter**. Every entry stays in the log below the box with its date and time; the newest one is the task's Progress
-everywhere else. Progress typed in the Grid or on the Gantt is added to the same log.
+everywhere else. If an entry can't be saved, its text comes back into the box. Progress typed in the Grid or on the
+Gantt is added to the same log.
 
 **Board** works like Microsoft Planner: one card per task, in columns. **Group by** switches the columns between
 Progress (Not started, In progress, On hold, Completed), Task type (**Follow up**, **Action**, **Info**), Assigned to

@@ -202,6 +202,8 @@ function GridRow(
         aria-label={`${opts.label} of "${t.item}"`}
         onClick={() => props.setEditing({ id: t.id, key: k })}
         onKeyDown={(e) => {
+          // Keys on a button in the cell (Open, Postpone) are for that button.
+          if (e.target !== e.currentTarget) return;
           if ((e.key === "Enter" || e.key === "F2") && !isEditing(k)) {
             e.preventDefault();
             props.setEditing({ id: t.id, key: k });

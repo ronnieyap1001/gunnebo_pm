@@ -22,6 +22,7 @@ import { actorLabel } from "@/components/project/history-row";
 import { useQueueIdleTick } from "@/components/project/use-queue";
 import { read } from "@/components/project/write";
 import { postponedText } from "./postpone";
+import { recordDraft, setDraft, useDraft } from "./progress-draft";
 
 export interface TaskLogState {
   log: TaskLog;
@@ -120,37 +121,15 @@ function ShowAll({ total, shown, onClick }: { total: number; shown: number; onCl
 // Progress
 // ---------------------------------------------------------------------------
 
-/** Progress typed but not recorded yet, kept for this browser tab (closing the card or reloading does not lose it). */
-const draftKey = (taskId: string) => `gpm.tasks.progress.v1:${taskId}`;
-function readDraft(taskId: string): string {
-  try {
-    return window.sessionStorage.getItem(draftKey(taskId)) ?? "";
-  } catch {
-    return "";
-  }
-}
-function writeDraft(taskId: string, text: string): void {
-  try {
-    if (text.trim()) window.sessionStorage.setItem(draftKey(taskId), text);
-    else window.sessionStorage.removeItem(draftKey(taskId));
-  } catch {
-    /* private mode */
-  }
-}
-
 const PROGRESS_SHOWN = 5;
 
-export function ProgressLog({ task, state, onRecord, ...look }: { task: Task; state: TaskLogState; onRecord: (text: string) => boolean } & Look) {
+export function ProgressLog({ task, state, api, ...look }: { task: Task; state: TaskLogState; api: GanttApi } & Look) {
   const now = useNow();
-  const [text, setText] = useState(() => readDraft(task.id));
+  const text = useDraft(task.id);
   const [all, setAll] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
-  const change = (v: string) => {
-    setText(v);
-    writeDraft(task.id, v);
-  };
   const record = () => {
-    if (text.trim() && onRecord(text)) change("");
+    recordDraft(api, task.id);
     box.current?.focus();
   };
   const entries = state.log.progress;
@@ -167,7 +146,7 @@ export function ProgressLog({ task, state, onRecord, ...look }: { task: Task; st
         ref={box}
         value={text}
         maxLength={TASK_LIMITS.progress}
-        onChange={(e) => change(e.target.value)}
+        onChange={(e) => setDraft(task.id, e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
             e.preventDefault();

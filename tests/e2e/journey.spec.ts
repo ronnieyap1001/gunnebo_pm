@@ -308,6 +308,15 @@ test("Tasks: filter and sort by any field, postpone the due date, record progres
   await page.getByRole("menuitem", { name: /^Sort ascending/ }).click();
   await expect.poll(async () => (await order()).filter((n) => n?.startsWith("E2E"))).toEqual(["E2E book the lift", "E2E call the client", "E2E send drawings"]);
 
+  // The Postpone button in the Due cell works from the keyboard too (Enter on the cell itself edits the date).
+  await page.getByRole("cell", { name: 'Due of "E2E book the lift"' }).focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: 'Postpone "E2E book the lift"' })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("radiogroup", { name: "Postpone by" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("radiogroup", { name: "Postpone by" })).toBeHidden();
+
   // Postpone from the Grid: the new date and the count.
   await row("E2E book the lift").hover();
   await page.getByRole("button", { name: 'Postpone "E2E book the lift"' }).click();

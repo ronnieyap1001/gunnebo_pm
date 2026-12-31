@@ -82,6 +82,8 @@ interface RunSpec {
   taskId?: string;
   /** Default: lay the server's answer over the optimistic change. */
   onOk?: (data: TaskChanges, opId: string) => void;
+  /** Not saved, and the change is off the screen (a Retry may still save it). Not for an expired session: that keeps it. */
+  onFailed?: () => void;
 }
 
 export interface NewTask {
@@ -166,6 +168,7 @@ export function createGanttApi({ store, today, actor = "" }: GanttApiDeps) {
     }
     state().drop(opId);
     if (entry) setRecent(entry.taskId, (list) => list.filter((x) => x.id !== opId));
+    spec.onFailed?.();
     if (r.code === UNSAVED) return r;
     reportFailure(r, () => void run(spec, opId));
     // Someone else deleted or moved it: catch up so the screen shows what is really there.
@@ -317,7 +320,7 @@ export function createGanttApi({ store, today, actor = "" }: GanttApiDeps) {
   }
 
   /** Adds a progress entry to the task's log; it becomes the latest progress. False when refused. */
-  function recordProgress(taskId: string, raw: string): boolean {
+  function recordProgress(taskId: string, raw: string, on: { onSaved?: () => void; onFailed?: () => void } = {}): boolean {
     const t = task(taskId);
     if (!t) return false;
     const parsed = parseTaskPatch({ progress: raw });
@@ -342,6 +345,11 @@ export function createGanttApi({ store, today, actor = "" }: GanttApiDeps) {
         if (isTempId(id)) return unsaved();
         return recordProgressAction(op, { taskId: id, text });
       },
+      onOk: (data, op) => {
+        state().settle(op, applyChanges(data.upserts, data.removedIds));
+        on.onSaved?.();
+      },
+      onFailed: on.onFailed,
     });
     return true;
   }

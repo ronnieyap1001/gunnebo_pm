@@ -894,7 +894,7 @@ function TaskLogs({
       <DueLog task={t} state={state} timeZone={look.timeZone} displayName={look.displayName}>
         <PostponeButton task={t} today={today} summary={summary} onPostpone={(target, reason) => api.postponeTask(t.id, target, reason)} />
       </DueLog>
-      <ProgressLog task={t} state={state} onRecord={(text) => api.recordProgress(t.id, text)} timeZone={look.timeZone} displayName={look.displayName} />
+      <ProgressLog task={t} state={state} api={api} timeZone={look.timeZone} displayName={look.displayName} />
     </>
   );
 }
