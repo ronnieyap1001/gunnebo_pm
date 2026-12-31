@@ -385,6 +385,8 @@ export interface Task {
   start: Ymd | null;
   /** TARGET DATE: planned finish / due date. The Gantt bar ends here. */
   target: Ymd | null;
+  /** POSTPONED: how many times the due date was put off with Postpone. Counted by the app, never typed. */
+  postponed: number;
   /** ACTION BY: who has to act. */
   actionBy: string;
   /** PERCENT complete, a whole number 0–100. */

@@ -178,6 +178,11 @@ export function getTaskHistory(taskId: string, cursor: string | null = null, lim
   return ganttQ.getTaskHistory(getRepo(), taskId, cursor, limit);
 }
 
+/** The progress entries and due-date changes of a task (its card). */
+export function getTaskLog(taskId: string): Promise<ganttQ.TaskLogDTO> {
+  return ganttQ.getTaskLog(getRepo(), taskId);
+}
+
 /** After an action has answered: rewrite the WBS copies in Notion that an outline change put out of date. */
 export function scheduleWbsFixes(fixes: readonly WbsFix[]): void {
   if (fixes.length === 0) return;

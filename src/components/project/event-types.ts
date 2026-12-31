@@ -35,6 +35,8 @@ export const EVENT_TYPES: Record<string, EventTypeInfo> = {
   "project.synced": { label: "Synced from template", group: "project" },
   "task.created": { label: "Task added", group: "tasks" },
   "task.updated": { label: "Task edited", group: "tasks" },
+  "task.postponed": { label: "Task postponed", group: "tasks" },
+  "task.progress": { label: "Progress recorded", group: "tasks" },
   "task.moved": { label: "Task moved", group: "tasks" },
   "task.archived": { label: "Task deleted", group: "tasks" },
   "task.restored": { label: "Task restored", group: "tasks" },
@@ -66,6 +68,8 @@ export const HISTORY_TYPE_FILTERS: { value: string; label: string }[] = [
   { value: "project.created", label: "Project created" },
   { value: "task.created", label: "Tasks added" },
   { value: "task.updated", label: "Tasks edited" },
+  { value: "task.postponed", label: "Tasks postponed" },
+  { value: "task.progress", label: "Task progress" },
   { value: "task.moved", label: "Tasks moved" },
   { value: "task.archived", label: "Tasks deleted" },
 ];

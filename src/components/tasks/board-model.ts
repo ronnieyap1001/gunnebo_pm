@@ -4,8 +4,9 @@
  * Pure functions (no React), so they are tested on their own.
  */
 import { isOverdue, isTaskDone, isTaskIssueType, TASK_TYPES } from "@/domain/gantt";
-import type { Task, TaskStatus, Ymd } from "@/domain/types";
+import type { Task, TaskStatus } from "@/domain/types";
 import type { GanttProjectDTO } from "@/server/queries";
+import { matchesFilters, PINNED_FILTERS, type FieldContext, type Match, type TaskFilter } from "./task-fields";
 
 export const GROUP_BYS = ["status", "taskType", "actionBy", "project"] as const;
 export type GroupBy = (typeof GROUP_BYS)[number];
@@ -40,16 +41,14 @@ export interface BoardColumn {
 
 export interface BoardFilters {
   search: string;
-  /** Project ids ([] = all). */
-  projects: readonly string[];
-  /** Task types, lower case; "" = no type ([] = all). */
-  taskTypes: readonly string[];
-  /** Action by, lower case; "" = nobody ([] = everyone). */
-  people: readonly string[];
+  /** Filters on any field (see task-fields.ts); those without a value filter nothing. */
+  rules: readonly TaskFilter[];
+  /** A task must match all the filters, or any one of them. Search and Late always apply on top. */
+  match: Match;
   lateOnly: boolean;
 }
 
-export const NO_FILTERS: BoardFilters = { search: "", projects: [], taskTypes: [], people: [], lateOnly: false };
+export const NO_FILTERS: BoardFilters = { search: "", rules: PINNED_FILTERS, match: "all", lateOnly: false };
 
 /** Cards in a column: late ones and the nearest due dates first, then those without a date, newest last. */
 export function compareCards(a: Task, b: Task): number {
@@ -59,20 +58,14 @@ export function compareCards(a: Task, b: Task): number {
 }
 
 /** The tasks the board shows: issue type Task, of a listed project, matching the filters. */
-export function boardTasks(tasks: readonly Task[], projects: readonly GanttProjectDTO[], f: BoardFilters, today: Ymd): Task[] {
-  const listed = new Map(projects.map((p) => [p.id, p]));
-  const wanted = new Set(f.projects);
-  const types = new Set(f.taskTypes);
-  const people = new Set(f.people);
+export function boardTasks(tasks: readonly Task[], f: BoardFilters, ctx: FieldContext): Task[] {
   const q = f.search.trim().toLowerCase();
   return tasks.filter((t) => {
     if (t.archived || !isTaskIssueType(t.issueType)) return false;
-    const p = listed.get(t.projectId);
+    const p = ctx.projectById.get(t.projectId);
     if (!p) return false;
-    if (wanted.size && !wanted.has(t.projectId)) return false;
-    if (types.size && !types.has(t.taskType.trim().toLowerCase())) return false;
-    if (people.size && !people.has(t.actionBy.trim().toLowerCase())) return false;
-    if (f.lateOnly && !isOverdue(t, today)) return false;
+    if (f.lateOnly && !isOverdue(t, ctx.today)) return false;
+    if (!matchesFilters(t, f.rules, f.match, ctx)) return false;
     if (q) {
       const hay = [t.item, t.taskType, t.actionBy, t.note, t.progress, p.code, p.name].join("\n").toLowerCase();
       if (!hay.includes(q)) return false;
@@ -85,8 +78,13 @@ function byText(a: string, b: string): number {
   return a.localeCompare(b, "en-GB", { sensitivity: "base" });
 }
 
-/** The columns of the board, each with its cards sorted. */
-export function buildColumns(tasks: readonly Task[], groupBy: GroupBy, projects: readonly GanttProjectDTO[]): BoardColumn[] {
+/** The columns of the board, each with its cards sorted: by `compare` when the person chose a sort, else by due date. */
+export function buildColumns(
+  tasks: readonly Task[],
+  groupBy: GroupBy,
+  projects: readonly GanttProjectDTO[],
+  compare?: ((a: Task, b: Task) => number) | null,
+): BoardColumn[] {
   const cols: BoardColumn[] = [];
   const add = (key: string, label: string, patch: Record<string, unknown> | null, projectId?: string) => {
     const c: BoardColumn = { key, label, patch, projectId, tasks: [], done: [] };
@@ -139,8 +137,8 @@ export function buildColumns(tasks: readonly Task[], groupBy: GroupBy, projects:
     }
   }
   for (const c of cols) {
-    c.tasks.sort(compareCards);
-    c.done.sort((a, b) => byText(b.closeDate ?? "", a.closeDate ?? "") || compareCards(a, b));
+    c.tasks.sort((a, b) => compare?.(a, b) || compareCards(a, b));
+    c.done.sort((a, b) => compare?.(a, b) || byText(b.closeDate ?? "", a.closeDate ?? "") || compareCards(a, b));
   }
   return cols;
 }
@@ -183,7 +181,12 @@ export const PRIORITY_DOT: Readonly<Record<string, string>> = {
   Low: "bg-sky-600",
 };
 
-/** Rows of the Grid view: every shown task in the order it was added (as Planner's grid), completed ones in place. */
-export function gridRows(tasks: readonly Task[]): Task[] {
-  return [...tasks].sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+/**
+ * Rows of the Grid view: every shown task by the chosen sorts (`compare`), else (and among equals) in the order it was
+ * added, as in Planner's grid; completed ones in place.
+ */
+export function gridRows(tasks: readonly Task[], compare?: ((a: Task, b: Task) => number) | null): Task[] {
+  return [...tasks].sort(
+    (a, b) => compare?.(a, b) || (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
 }

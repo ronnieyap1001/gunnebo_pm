@@ -16,6 +16,7 @@ import {
   compareSiblings,
   newTaskFields,
   orderForPlacement,
+  parsePostpone,
   parseTaskPatch,
   renumberedOrders,
   subtree,
@@ -23,6 +24,7 @@ import {
   type Placement,
   type TaskPatch,
 } from "@/domain/gantt";
+import type { TaskLogEntry } from "@/domain/taskLog";
 import type { Task, Ymd } from "@/domain/types";
 import type { ActionResult } from "@/lib/action-result";
 import { newOpId } from "@/lib/write-queue";
@@ -34,6 +36,8 @@ import {
   loadGanttAction,
   moveTaskAction,
   moveTaskToProjectAction,
+  postponeTaskAction,
+  recordProgressAction,
   restoreTasksAction,
   updateTaskAction,
 } from "@/app/(app)/gantt/actions";
@@ -73,6 +77,9 @@ interface RunSpec {
   projectId: string;
   optimistic?: Apply;
   call: (opId: string) => Promise<ActionResult<TaskChanges>>;
+  /** What it adds to the task's log: listed at once, and until the log read from History has it. */
+  entry?: (opId: string) => TaskLogEntry;
+  taskId?: string;
   /** Default: lay the server's answer over the optimistic change. */
   onOk?: (data: TaskChanges, opId: string) => void;
 }
@@ -91,11 +98,13 @@ export interface GanttApiDeps {
   store: GanttStore;
   /** Today in the app's time zone (rules such as "closing fills Close date with today"). */
   today: () => Ymd;
+  /** Who acts, as History will name them (log entries shown before they are saved). */
+  actor?: string;
 }
 
 export type GanttApi = ReturnType<typeof createGanttApi>;
 
-export function createGanttApi({ store, today }: GanttApiDeps) {
+export function createGanttApi({ store, today, actor = "" }: GanttApiDeps) {
   const state = () => store.getState();
   const task = (id: string): Task | undefined => state().tasks[resolveId(id)];
 
@@ -106,6 +115,16 @@ export function createGanttApi({ store, today }: GanttApiDeps) {
     inFlight += delta;
     for (const fn of listeners) fn();
   };
+
+  // Log entries made in this tab, by task id (as given: a temporary id until the task is saved). Immutable snapshots.
+  let recent: Readonly<Record<string, readonly TaskLogEntry[]>> = {};
+  const logListeners = new Set<() => void>();
+  const setRecent = (taskId: string, change: (list: readonly TaskLogEntry[]) => readonly TaskLogEntry[]) => {
+    const key = resolveId(taskId);
+    recent = { ...recent, [key]: change(recent[key] ?? []) };
+    for (const fn of logListeners) fn();
+  };
+  const putEntry = (taskId: string, e: TaskLogEntry) => setRecent(taskId, (list) => [e, ...list.filter((x) => x.id !== e.id)]);
 
   function siblingsIn(m: TaskMap, projectId: string, parentId: string | null, exceptId?: string): Task[] {
     return Object.values(m)
@@ -125,6 +144,8 @@ export function createGanttApi({ store, today }: GanttApiDeps) {
 
   async function run(spec: RunSpec, opId: string = newOpId()): Promise<ActionResult<TaskChanges>> {
     if (spec.optimistic) state().push(opId, spec.optimistic);
+    const entry = spec.taskId && spec.entry ? { taskId: spec.taskId, value: spec.entry(opId) } : null;
+    if (entry) putEntry(entry.taskId, { ...entry.value, pending: true });
     changed(1);
     let r: ActionResult<TaskChanges>;
     try {
@@ -133,6 +154,7 @@ export function createGanttApi({ store, today }: GanttApiDeps) {
       changed(-1);
     }
     if (r.ok) {
+      if (entry) putEntry(entry.taskId, entry.value);
       if (spec.onOk) spec.onOk(r.data, opId);
       else state().settle(opId, applyChanges(r.data.upserts, r.data.removedIds));
       return r;
@@ -143,6 +165,7 @@ export function createGanttApi({ store, today }: GanttApiDeps) {
       return r;
     }
     state().drop(opId);
+    if (entry) setRecent(entry.taskId, (list) => list.filter((x) => x.id !== opId));
     if (r.code === UNSAVED) return r;
     reportFailure(r, () => void run(spec, opId));
     // Someone else deleted or moved it: catch up so the screen shows what is really there.
@@ -184,6 +207,7 @@ export function createGanttApi({ store, today }: GanttApiDeps) {
       order: order ?? renumber?.get(tmpId) ?? 1,
       ...base,
       ...ruled.value,
+      postponed: 0,
       lastModified: now,
       archived: false,
       createdAt: now,
@@ -258,6 +282,65 @@ export function createGanttApi({ store, today }: GanttApiDeps) {
         if (isTempId(id)) return unsaved();
         // The typed values, not the ruled ones: the server applies the rules to what it has.
         return updateTaskAction(op, { taskId: id, patch: parsed.value as Record<string, unknown> });
+      },
+    });
+    return true;
+  }
+
+  /** Puts the due date off to a later date and counts it. False when refused (a toast says why). */
+  function postponeTask(taskId: string, target: Ymd, reason = ""): boolean {
+    const t = task(taskId);
+    if (!t) return false;
+    const parsed = parsePostpone(t, { target, reason });
+    if (!parsed.ok) {
+      toast.error(parsed.error);
+      return false;
+    }
+    const { from, to } = parsed.value;
+    const at = nowIso();
+    void run({
+      projectId: t.projectId,
+      taskId,
+      entry: (id) => ({ id, at, actor, kind: "postponed", from, to, ...(parsed.value.reason ? { reason: parsed.value.reason } : {}) }),
+      optimistic: (m) => {
+        const key = resolveId(taskId);
+        const cur = m[key];
+        return cur ? { ...m, [key]: { ...cur, target: to, postponed: t.postponed + 1, lastModified: at } } : m;
+      },
+      call: (op) => {
+        const id = resolveId(taskId);
+        if (isTempId(id)) return unsaved();
+        return postponeTaskAction(op, { taskId: id, target: to, reason: parsed.value.reason });
+      },
+    });
+    return true;
+  }
+
+  /** Adds a progress entry to the task's log; it becomes the latest progress. False when refused. */
+  function recordProgress(taskId: string, raw: string): boolean {
+    const t = task(taskId);
+    if (!t) return false;
+    const parsed = parseTaskPatch({ progress: raw });
+    if (!parsed.ok) {
+      toast.error(parsed.error);
+      return false;
+    }
+    const text = parsed.value.progress ?? "";
+    if (!text) return false;
+    const at = nowIso();
+    void run({
+      projectId: t.projectId,
+      taskId,
+      entry: (id) => ({ id, at, actor, kind: "progress", text }),
+      optimistic: (m) => {
+        const key = resolveId(taskId);
+        const cur = m[key];
+        return cur ? { ...m, [key]: { ...cur, progress: text, lastModified: at } } : m;
+      },
+      call: (op) => {
+        const id = resolveId(taskId);
+        if (isTempId(id)) return unsaved();
+        return recordProgressAction(op, { taskId: id, text });
       },
     });
     return true;
@@ -393,10 +476,20 @@ export function createGanttApi({ store, today }: GanttApiDeps) {
     reload,
     createTask,
     updateTask,
+    postponeTask,
+    recordProgress,
     moveTask,
     moveTaskToProject,
     archiveTask,
     restore,
+    /** Log entries made in this tab, by task id (see buildTaskLog). */
+    recentLog: () => recent,
+    subscribeLog: (fn: () => void) => {
+      logListeners.add(fn);
+      return () => {
+        logListeners.delete(fn);
+      };
+    },
     /** Writes not answered yet. */
     pending: () => inFlight,
     subscribePending: (fn: () => void) => {

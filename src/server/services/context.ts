@@ -175,6 +175,8 @@ export const EV = {
   attachmentRestored: "attachment.restored",
   taskCreated: "task.created",
   taskUpdated: "task.updated",
+  taskPostponed: "task.postponed",
+  taskProgress: "task.progress",
   taskMoved: "task.moved",
   taskArchived: "task.archived",
   taskRestored: "task.restored",

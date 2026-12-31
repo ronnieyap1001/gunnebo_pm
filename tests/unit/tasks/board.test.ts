@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { boardTasks, buildColumns, dropPatch, gridRows, initials, NO_FILTERS } from "@/components/tasks/board-model";
+import { PINNED_FILTERS } from "@/components/tasks/task-fields";
 import { newTaskFields } from "@/domain/gantt";
 import type { Task } from "@/domain/types";
 import type { GanttProjectDTO } from "@/server/queries";
@@ -16,6 +17,7 @@ function task(id: string, extra: Partial<Task> = {}): Task {
     parentId: null,
     order: seq,
     lastModified: "2026-12-14T01:00:00.000Z",
+    postponed: 0,
     archived: false,
     createdAt: `2026-12-01T00:00:${String(seq).padStart(2, "0")}.000Z`,
     ...extra,
@@ -38,16 +40,18 @@ const tasks: Task[] = [
   task("orphan", { projectId: "P9" }),
 ];
 
+const ctx = { today: TODAY, timeZone: "Asia/Singapore", projectById: new Map(projects.map((p) => [p.id, p])) };
+
 describe("Tasks board", () => {
   it("shows only live tasks of issue type Task in listed projects", () => {
-    expect(boardTasks(tasks, projects, NO_FILTERS, TODAY).map((t) => t.id)).toEqual(["a", "b", "c", "d"]);
-    expect(boardTasks(tasks, projects, { ...NO_FILTERS, lateOnly: true }, TODAY).map((t) => t.id)).toEqual(["a"]);
-    expect(boardTasks(tasks, projects, { ...NO_FILTERS, taskTypes: [""] }, TODAY).map((t) => t.id)).toEqual(["d"]);
-    expect(boardTasks(tasks, projects, { ...NO_FILTERS, search: "changi" }, TODAY).map((t) => t.id)).toEqual(["d"]);
+    expect(boardTasks(tasks, NO_FILTERS, ctx).map((t) => t.id)).toEqual(["a", "b", "c", "d"]);
+    expect(boardTasks(tasks, { ...NO_FILTERS, lateOnly: true }, ctx).map((t) => t.id)).toEqual(["a"]);
+    expect(boardTasks(tasks, { ...NO_FILTERS, rules: [{ ...PINNED_FILTERS[1], value: [""] }] }, ctx).map((t) => t.id)).toEqual(["d"]);
+    expect(boardTasks(tasks, { ...NO_FILTERS, search: "changi" }, ctx).map((t) => t.id)).toEqual(["d"]);
   });
 
   it("groups by progress like Planner, cancelled with completed", () => {
-    const cols = buildColumns(boardTasks(tasks, projects, NO_FILTERS, TODAY), "status", projects);
+    const cols = buildColumns(boardTasks(tasks, NO_FILTERS, ctx), "status", projects);
     expect(cols.map((c) => [c.label, c.tasks.map((t) => t.id)])).toEqual([
       ["Not started", ["a"]],
       ["In progress", ["b"]],
@@ -57,7 +61,7 @@ describe("Tasks board", () => {
   });
 
   it("groups by task type with completed tasks apart, and by person and project", () => {
-    const shown = boardTasks(tasks, projects, NO_FILTERS, TODAY);
+    const shown = boardTasks(tasks, NO_FILTERS, ctx);
     const byType = buildColumns(shown, "taskType", projects);
     expect(byType.map((c) => [c.label, c.tasks.map((t) => t.id), c.done.map((t) => t.id)])).toEqual([
       ["Follow up", ["a"], []],

@@ -34,11 +34,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { DateField } from "@/components/fields/value-editor";
 import { EmptyState } from "@/components/common/empty-state";
-import { MultiFilter } from "@/components/portfolio/multi-filter";
 import { PageHeader } from "@/components/shell/page-header";
-import { createGanttApi } from "@/components/gantt/api";
+import { createGanttApi, type GanttApi } from "@/components/gantt/api";
 import { SuggestInput } from "@/components/gantt/editors";
 import { createGanttStore } from "@/components/gantt/store";
+import { newOpId } from "@/lib/write-queue";
 import {
   boardTasks,
   buildColumns,
@@ -55,14 +55,30 @@ import {
   type BoardFilters,
   type GroupBy,
 } from "./board-model";
-import { DEFAULT_GRID_COLUMNS, GRID_COLUMNS, isGridColKey, TaskGrid, type GridColKey } from "./grid-view";
+import { FilterBar, SortButton } from "./filter-bar";
+import { TaskGrid } from "./grid-view";
+import { postponedText, PostponeButton } from "./postpone";
 import { ProjectPicker } from "./project-picker";
+import {
+  DEFAULT_GRID_COLUMNS,
+  GRID_COLUMNS,
+  isActive,
+  isGridColKey,
+  newFilter,
+  newTaskDefaults,
+  optionsOf,
+  readFilters,
+  readSorts,
+  taskComparator,
+  type FieldKey,
+  type GridColKey,
+  type TaskSort,
+} from "./task-fields";
+import { DueLog, PostponedBadge, ProgressLog, useTaskLog } from "./task-log";
 
 const PREFS_KEY = "gpm.tasks.board.v1";
 
 const STALE_MS = 60_000;
-const NONE = "~none";
-
 
 export type TasksView = "grid" | "board";
 
@@ -70,6 +86,8 @@ interface BoardPrefs {
   /** Board columns. */
   groupBy: GroupBy;
   filters: BoardFilters;
+  /** In order, the first one first ([] = the view's own order). */
+  sorts: TaskSort[];
   /** Columns whose completed tasks are shown. */
   openDone: string[];
   /** Project of the last task added (the default for the next one). */
@@ -81,6 +99,7 @@ interface BoardPrefs {
 const DEFAULT_BOARD_PREFS: BoardPrefs = {
   groupBy: "status",
   filters: NO_FILTERS,
+  sorts: [],
   openDone: [],
   lastProject: null,
   gridColumns: [...DEFAULT_GRID_COLUMNS],
@@ -97,11 +116,11 @@ function readPrefs(): BoardPrefs {
       groupBy: (GROUP_BYS as readonly unknown[]).includes(v.groupBy) ? (v.groupBy as GroupBy) : "status",
       filters: {
         search: "",
-        projects: strings(f.projects),
-        taskTypes: strings(f.taskTypes),
-        people: strings(f.people),
+        rules: readFilters(f),
+        match: f.match === "any" ? "any" : "all",
         lateOnly: f.lateOnly === true,
       },
+      sorts: readSorts(v.sorts),
       openDone: strings(v.openDone),
       lastProject: typeof v.lastProject === "string" ? v.lastProject : null,
       gridColumns: Array.isArray(v.gridColumns) ? v.gridColumns.filter(isGridColKey) : [...DEFAULT_GRID_COLUMNS],
@@ -116,19 +135,20 @@ function dueText(ymd: Ymd, today: Ymd): string {
   return formatYmd(ymd).replace(/ \d{4}$/, ymd.slice(0, 4) === today.slice(0, 4) ? "" : ` ${ymd.slice(0, 4)}`);
 }
 
-export function TasksBoard({ data, initialView = "grid" }: { data: GanttData; initialView?: TasksView }) {
+export function TasksBoard({ data, displayName, initialView = "grid" }: { data: GanttData; displayName: string; initialView?: TasksView }) {
   const [view, setView] = useState<TasksView>(initialView);
   const [store] = useState(() => createGanttStore(data.tasks, data.readAt));
   const tasks = useStore(store, (s) => s.tasks);
   const [meta, setMeta] = useState(() => ({ projects: data.projects, people: data.people, today: data.today }));
   const todayRef = useRef(meta.today);
   todayRef.current = meta.today;
-  const [api] = useState(() => createGanttApi({ store, today: () => todayRef.current }));
+  const [api] = useState(() => createGanttApi({ store, today: () => todayRef.current, actor: displayName }));
   const saving = useSyncExternalStore(api.subscribePending, api.pending, () => 0);
   const [prefs, setPrefs] = useState<BoardPrefs>(DEFAULT_BOARD_PREFS);
   const [loaded, setLoaded] = useState(false);
   const [search, setSearch] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
+  const [openFilter, setOpenFilter] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const [reloading, setReloading] = useState(false);
@@ -198,12 +218,14 @@ export function TasksBoard({ data, initialView = "grid" }: { data: GanttData; in
     return { taskList: list, summaryIds: ids as ReadonlySet<string> };
   }, [tasks]);
   const filters = useMemo(() => ({ ...prefs.filters, search }), [prefs.filters, search]);
-  const shown = useMemo(() => boardTasks(taskList, meta.projects, filters, meta.today), [taskList, meta.projects, filters, meta.today]);
-  const allTasks = useMemo(() => boardTasks(taskList, meta.projects, NO_FILTERS, meta.today), [taskList, meta.projects, meta.today]);
-  const groupBy = prefs.groupBy;
-  const rows = useMemo(() => gridRows(shown), [shown]);
-  const columns = useMemo(() => buildColumns(shown, groupBy, meta.projects), [shown, groupBy, meta.projects]);
   const projectById = useMemo(() => new Map(meta.projects.map((p) => [p.id, p])), [meta.projects]);
+  const fieldCtx = useMemo(() => ({ today: meta.today, timeZone: data.timeZone, projectById }), [meta.today, data.timeZone, projectById]);
+  const shown = useMemo(() => boardTasks(taskList, filters, fieldCtx), [taskList, filters, fieldCtx]);
+  const allTasks = useMemo(() => boardTasks(taskList, NO_FILTERS, fieldCtx), [taskList, fieldCtx]);
+  const groupBy = prefs.groupBy;
+  const compare = useMemo(() => (prefs.sorts.length ? taskComparator(prefs.sorts, fieldCtx) : null), [prefs.sorts, fieldCtx]);
+  const rows = useMemo(() => gridRows(shown, compare), [shown, compare]);
+  const columns = useMemo(() => buildColumns(shown, groupBy, meta.projects, compare), [shown, groupBy, meta.projects, compare]);
   const people = useMemo(() => {
     const m = new Map<string, string>();
     for (const n of [...meta.people, ...taskList.map((t) => t.actionBy)]) {
@@ -242,16 +264,30 @@ export function TasksBoard({ data, initialView = "grid" }: { data: GanttData; in
     api.updateTask(t.id, { status: isTaskDone(t.status) ? "OPEN" : "CLOSED" });
   }
 
+  const optionsFor = (field: FieldKey) => optionsOf(field, meta.projects, people);
+
+  /** Adds a filter on a field and opens it. */
+  function addFilter(field: FieldKey) {
+    const f = newFilter(field, newOpId());
+    setFilters({ rules: [...prefs.filters.rules, f] });
+    setOpenFilter(f.id);
+  }
+
+  /** What a task added now starts with, so that the filters show it. */
+  const defaults = newTaskDefaults(prefs.filters.rules, prefs.filters.match, people);
+  const defaultProject = defaults.projectId ?? prefs.lastProject;
+
   function addTask(col: BoardColumn, item: string, projectId: string) {
-    const fields: Record<string, unknown> = { item, issueType: TASK_ISSUE_TYPE, ...(col.patch ?? {}) };
+    const fields: Record<string, unknown> = { item, issueType: TASK_ISSUE_TYPE, ...defaults.fields, ...(col.patch ?? {}) };
     if (fields.status === "CLOSED") delete fields.status;
     const id = api.createTask({ projectId, parentId: null, fields });
     if (id && !col.projectId) update({ lastProject: projectId });
     return id;
   }
 
-  const filtered =
-    search.trim() !== "" || prefs.filters.projects.length > 0 || prefs.filters.taskTypes.length > 0 || prefs.filters.people.length > 0 || prefs.filters.lateOnly;
+  const filtered = search.trim() !== "" || prefs.filters.lateOnly || prefs.filters.rules.some(isActive);
+  /** Reset puts the bar back as it was at first: also filters added but not filled in, and the sorts. */
+  const canReset = filtered || prefs.filters.rules.length > NO_FILTERS.rules.length || prefs.sorts.length > 0;
 
   function switchView(v: TasksView) {
     setView(v);
@@ -293,7 +329,7 @@ export function TasksBoard({ data, initialView = "grid" }: { data: GanttData; in
         }
         description={
           view === "grid"
-            ? "Follow ups, actions and info of every project. Click a cell to change it (Bucket moves the task to another project), the circle to complete a task; Columns shows or hides fields."
+            ? "Follow ups, actions and info of every project. Click a cell to change it (Bucket moves the task to another project), a column name to sort or filter by it, the circle to complete a task."
             : "Follow ups, actions and info of every project. Drag a card to another column, tick the circle to complete it, click it for details."
         }
         actions={
@@ -328,23 +364,17 @@ export function TasksBoard({ data, initialView = "grid" }: { data: GanttData; in
             className="h-8 pl-8"
           />
         </div>
-        <MultiFilter
-          label="Projects"
-          options={meta.projects.map((p) => ({ id: p.id, label: `${p.code} · ${p.name}` }))}
-          selected={[...prefs.filters.projects]}
-          onChange={(ids) => setFilters({ projects: ids })}
-        />
-        <MultiFilter
-          label="Task type"
-          options={[...TASK_TYPES.map((t) => ({ id: t.toLowerCase(), label: t })), { id: NONE, label: "(no type)" }]}
-          selected={prefs.filters.taskTypes.map((t) => (t === "" ? NONE : t))}
-          onChange={(ids) => setFilters({ taskTypes: ids.map((id) => (id === NONE ? "" : id)) })}
-        />
-        <MultiFilter
-          label="Assigned to"
-          options={[{ id: NONE, label: "(unassigned)" }, ...people.map((p) => ({ id: p.toLowerCase(), label: p }))]}
-          selected={prefs.filters.people.map((p) => (p === "" ? NONE : p))}
-          onChange={(ids) => setFilters({ people: ids.map((id) => (id === NONE ? "" : id)) })}
+        <FilterBar
+          filters={prefs.filters.rules}
+          match={prefs.filters.match}
+          today={meta.today}
+          openId={openFilter}
+          onOpenId={setOpenFilter}
+          optionsFor={optionsFor}
+          onChange={(f) => setFilters({ rules: prefs.filters.rules.map((x) => (x.id === f.id ? f : x)) })}
+          onRemove={(id) => setFilters({ rules: prefs.filters.rules.filter((x) => x.id !== id) })}
+          onAdd={addFilter}
+          onMatch={(match) => setFilters({ match })}
         />
         <button
           type="button"
@@ -358,14 +388,15 @@ export function TasksBoard({ data, initialView = "grid" }: { data: GanttData; in
           Late
           {late ? <span className="rounded-full bg-[var(--state-b-solid)] px-1.5 text-[10px] font-semibold text-white tabular-nums">{late}</span> : null}
         </button>
-        {filtered ? (
+        <SortButton sorts={prefs.sorts} onChange={(sorts) => update({ sorts })} />
+        {canReset ? (
           <Button
             variant="ghost"
             size="sm"
             className="h-7 text-xs text-muted-foreground"
             onClick={() => {
               setSearch("");
-              update({ filters: NO_FILTERS });
+              update({ filters: NO_FILTERS, sorts: [] });
             }}
           >
             <X aria-hidden /> Reset
@@ -433,13 +464,28 @@ export function TasksBoard({ data, initialView = "grid" }: { data: GanttData; in
           people={people}
           projectById={projectById}
           bucketProjects={bucketProjects}
-          defaultProject={prefs.filters.projects.length === 1 ? prefs.filters.projects[0] : prefs.lastProject}
+          defaultProject={defaultProject}
           onAdd={(item, projectId) => addTask({ key: "grid", label: "Tasks", patch: null, tasks: [], done: [] }, item, projectId)}
           onChange={(id, patch) => api.updateTask(id, patch)}
           onOpen={setOpenId}
           summaryIds={summaryIds}
           onMoveProject={(id, projectId) => api.moveTaskToProject(id, projectId)}
           shown={prefs.gridColumns}
+          timeZone={data.timeZone}
+          sorts={prefs.sorts}
+          filters={prefs.filters.rules}
+          onSort={(field, dir) => update({ sorts: dir ? [{ field, dir }] : prefs.sorts.filter((s) => s.field !== field) })}
+          onFilter={(field) => {
+            const mine = prefs.filters.rules.find((f) => f.field === field);
+            if (mine) setOpenFilter(mine.id);
+            else addFilter(field);
+          }}
+          onHide={(key) => update({ gridColumns: prefs.gridColumns.filter((k) => k !== key) })}
+          onPostpone={(id, target, reason) => {
+            const t = tasks[id];
+            // The row may move or leave the list (sorts, filters), so say what happened.
+            if (t && api.postponeTask(id, target, reason)) toast.success(`Postponed to ${formatYmd(target)}`, { description: `${t.item} · ${postponedText(t.postponed + 1).toLowerCase()}` });
+          }}
         />
       ) : (
         <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragId(null)}>
@@ -452,7 +498,7 @@ export function TasksBoard({ data, initialView = "grid" }: { data: GanttData; in
                 today={meta.today}
                 projectById={projectById}
                 bucketProjects={bucketProjects}
-                defaultProject={prefs.filters.projects.length === 1 ? prefs.filters.projects[0] : prefs.lastProject}
+                defaultProject={defaultProject}
                 adding={adding === col.key}
                 onAddOpen={(on) => setAdding(on ? col.key : null)}
                 onAdd={(item, projectId) => addTask(col, item, projectId)}
@@ -484,6 +530,9 @@ export function TasksBoard({ data, initialView = "grid" }: { data: GanttData; in
         onMoveProject={(projectId) => openTask && api.moveTaskToProject(openTask.id, projectId)}
         onClose={() => setOpenId(null)}
         onChange={(patch) => openTask && api.updateTask(openTask.id, patch)}
+        api={api}
+        timeZone={data.timeZone}
+        displayName={displayName}
         onDelete={() => {
           if (!openTask) return;
           api.archiveTask(openTask.id, { wbs: "" });
@@ -716,7 +765,7 @@ function Card({
           <div className="h-full bg-[var(--state-ip-solid)]" style={{ width: `${t.percent}%` }} />
         </div>
       ) : null}
-      <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs whitespace-nowrap text-muted-foreground">
         {t.priority === "Urgent" || t.priority === "Important" ? (
           <span className="inline-flex items-center gap-1" title={`Priority: ${t.priority}`}>
             <span className={cn("inline-flex size-3.5 items-center justify-center rounded-full text-[9px] leading-none font-bold text-white", PRIORITY_DOT[t.priority])} aria-hidden>
@@ -734,6 +783,7 @@ function Card({
             {dueText(t.target, today)}
           </span>
         ) : null}
+        <PostponedBadge n={t.postponed} />
         {t.status === "ON_HOLD" || t.status === "IN_PROGRESS" ? (
           <span className={cn("inline-flex items-center gap-1", `state-${TASK_STATUS_TONE[t.status]}`)} title={TASK_STATUS_LABELS[t.status]}>
             <span className="size-2 rounded-full" style={{ background: "var(--s-solid)" }} aria-hidden />
@@ -823,6 +873,32 @@ function Label({ children }: { children: React.ReactNode }) {
   return <div className="mb-1 text-xs text-muted-foreground">{children}</div>;
 }
 
+/** Postpone with its count and history, then Latest progress with its log. */
+function TaskLogs({
+  task: t,
+  today,
+  summary,
+  api,
+  ...look
+}: {
+  task: Task;
+  today: Ymd;
+  summary: boolean;
+  api: GanttApi;
+  timeZone: string;
+  displayName: string;
+}) {
+  const state = useTaskLog(t, api);
+  return (
+    <>
+      <DueLog task={t} state={state} timeZone={look.timeZone} displayName={look.displayName}>
+        <PostponeButton task={t} today={today} summary={summary} onPostpone={(target, reason) => api.postponeTask(t.id, target, reason)} />
+      </DueLog>
+      <ProgressLog task={t} state={state} onRecord={(text) => api.recordProgress(t.id, text)} timeZone={look.timeZone} displayName={look.displayName} />
+    </>
+  );
+}
+
 function TaskDialog(props: {
   task: Task | undefined;
   project?: GanttProjectDTO;
@@ -835,6 +911,9 @@ function TaskDialog(props: {
   onClose: () => void;
   onChange: (patch: Record<string, unknown>) => void;
   onDelete: () => void;
+  api: GanttApi;
+  timeZone: string;
+  displayName: string;
 }) {
   const t = props.task;
   const set = props.onChange;
@@ -918,6 +997,7 @@ function TaskDialog(props: {
               <DateField label="Due date" value={t.target ?? undefined} today={props.today} disabled={props.summary} onCommit={(d) => set({ target: d ?? null })} placeholder="e.g. +1w, 30/12" />
             </div>
             {props.summary ? <p className="-mt-2 text-xs text-muted-foreground">{ROLLED_UP_HINT}: change the subtasks on the Gantt to move these.</p> : null}
+            <TaskLogs key={t.id} {...props} task={t} />
 
             <div>
               <Label>Percent done: {t.percent} %</Label>
@@ -940,10 +1020,6 @@ function TaskDialog(props: {
             <div>
               <Label>Notes</Label>
               <TextBox label="Notes" value={t.note} multiline max={TASK_LIMITS.note} onCommit={(v) => set({ note: v })} placeholder="Add a note" />
-            </div>
-            <div>
-              <Label>Latest progress</Label>
-              <TextBox label="Latest progress" value={t.progress} multiline max={TASK_LIMITS.progress} onCommit={(v) => set({ progress: v })} placeholder="What happened, next steps…" />
             </div>
             <div className="grid grid-cols-[10rem_1fr] gap-3">
               <DateField label="Close date" value={t.closeDate ?? undefined} today={props.today} onCommit={(d) => set({ closeDate: d ?? null })} placeholder="e.g. today" />

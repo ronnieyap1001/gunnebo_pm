@@ -8,13 +8,15 @@
 import { z } from "zod";
 import type { ActionResult } from "@/lib/action-result";
 import { runAction, runQuery } from "@/server/actions/run";
-import { getGanttData, getTaskHistory, scheduleWbsFixes, type GanttData, type HistoryPageDTO } from "@/server/queries";
+import { getGanttData, getTaskHistory, getTaskLog, scheduleWbsFixes, type GanttData, type HistoryPageDTO, type TaskLogDTO } from "@/server/queries";
 import {
   AppError,
   archiveTask,
   createTask,
   moveTask,
   moveTaskToProject,
+  postponeTask,
+  recordTaskProgress,
   restoreTaskBatch,
   updateTask,
   type TaskActionResult,
@@ -53,6 +55,10 @@ export async function taskHistoryAction(taskId: string, cursor: string | null, l
   );
 }
 
+export async function taskLogAction(taskId: string): Promise<ActionResult<TaskLogDTO>> {
+  return runQuery(() => getTaskLog(parse(Id, taskId)));
+}
+
 // ---------------------------------------------------------------------------
 // Writes
 // ---------------------------------------------------------------------------
@@ -74,6 +80,20 @@ export async function updateTaskAction(opId: string, input: { taskId: string; pa
   return runAction(opId, async (ctx) => {
     const i = parse(z.object({ taskId: Id, patch: Fields }), input);
     return changes(await updateTask(ctx, i));
+  });
+}
+
+export async function postponeTaskAction(opId: string, input: { taskId: string; target: string; reason?: string }): Promise<ActionResult<TaskChanges>> {
+  return runAction(opId, async (ctx) => {
+    const i = parse(z.object({ taskId: Id, target: z.string().max(20), reason: z.string().max(2000).optional() }), input);
+    return changes(await postponeTask(ctx, i));
+  });
+}
+
+export async function recordProgressAction(opId: string, input: { taskId: string; text: string }): Promise<ActionResult<TaskChanges>> {
+  return runAction(opId, async (ctx) => {
+    const i = parse(z.object({ taskId: Id, text: z.string() }), input);
+    return changes(await recordTaskProgress(ctx, i));
   });
 }
 

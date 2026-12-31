@@ -952,6 +952,7 @@ export function createNotionRepo(notion: NotionLike, registry: RegistryHandle | 
       progress: r.text("progress"),
       start: r.day("start"),
       target: r.day("target"),
+      postponed: Math.max(0, Math.round(r.num("postponed") ?? 0)),
       actionBy: r.text("actionBy"),
       // Percent is a Notion percent number (0.5 = 50 %); typed in Notion it may be anything.
       percent: pct === null || !Number.isFinite(pct) ? 0 : Math.min(100, Math.max(0, Math.round(pct * 100))),
@@ -990,6 +991,7 @@ export function createNotionRepo(notion: NotionLike, registry: RegistryHandle | 
     if (has(t, "progress")) w.text("progress", t.progress, "The progress");
     if (has(t, "start")) w.instant("start", ymd(t.start));
     if (has(t, "target")) w.instant("target", ymd(t.target));
+    if (has(t, "postponed")) w.num("postponed", t.postponed);
     if (has(t, "actionBy")) w.text("actionBy", t.actionBy, "Action by");
     if (has(t, "percent")) w.num("percent", t.percent === undefined ? null : Math.round(t.percent) / 100);
     if (has(t, "status") && t.status) w.select("status", TASK_STATUS_NOTION_LABELS[t.status]);

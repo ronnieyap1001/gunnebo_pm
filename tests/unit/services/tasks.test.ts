@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { buildTaskForest, allNodes } from "@/domain/gantt";
+import { buildTaskLog } from "@/domain/taskLog";
 import type { StoredTask } from "@/server/repo/types";
-import { getGanttData, getTaskHistory } from "@/server/queries/gantt";
-import { archiveTask, createTask, moveTask, moveTaskToProject, restoreTaskBatch, updateTask, wbsFixesFor, writeWbsFixes } from "@/server/services/tasks";
+import { getGanttData, getTaskHistory, getTaskLog } from "@/server/queries/gantt";
+import { archiveTask, createTask, moveTask, moveTaskToProject, postponeTask, recordTaskProgress, restoreTaskBatch, updateTask, wbsFixesFor, writeWbsFixes } from "@/server/services/tasks";
 import { allHistory, expectAppError, historyOfType, NOW, TODAY, world, type World } from "./_helpers";
 
 async function project(w: World, code = "C0822", over: { archived?: boolean } = {}) {
@@ -197,6 +198,105 @@ describe("updateTask", () => {
     await expectAppError(updateTask(w.ctx(), { taskId: "missing", patch: { item: "x" } }), "NOT_FOUND");
     await archiveTask(w.ctx(), { taskId: t.id });
     await expectAppError(updateTask(w.ctx(), { taskId: t.id, patch: { item: "x" } }), "VALIDATION", /deleted/);
+  });
+});
+
+describe("postponeTask", () => {
+  it("moves the due date, counts it and keeps old and new date and the reason in History", async () => {
+    const w = world();
+    const p = await project(w);
+    const t = await add(w, p.id, "Submit drawings", { fields: { target: "2026-10-30" } });
+    expect(t.postponed).toBe(0);
+    const r = await postponeTask(w.ctx(), { taskId: t.id, target: "2026-11-06", reason: "Waiting for SITA" });
+    expect(r.upserts[0]).toMatchObject({ target: "2026-11-06", postponed: 1, start: TODAY, status: "OPEN" });
+    await postponeTask(w.ctx(), { taskId: t.id, target: "2026-11-20" });
+    expect(await w.repo.tasks.get(t.id)).toMatchObject({ target: "2026-11-20", postponed: 2 });
+    const [two, one] = await historyOfType(w, "task.postponed");
+    expect(one.summary).toBe('C0822 · Task 1 "Submit drawings": postponed (1×) from 30 Oct 2026 to 6 Nov 2026. Waiting for SITA');
+    expect(one.data).toMatchObject({ taskId: t.id, from: "2026-10-30", to: "2026-11-06", days: 7, count: 1, reason: "Waiting for SITA" });
+    expect([two.oldDisplay, two.newDisplay]).toEqual(["6 Nov 2026", "20 Nov 2026"]);
+  });
+
+  it("does not count a due date typed over, and lists both in the log", async () => {
+    const w = world();
+    const p = await project(w);
+    const t = await add(w, p.id, "Item", { fields: { target: "2026-10-30" } });
+    await postponeTask(w.ctx({ now: "2026-10-26T01:00:00.000Z" }), { taskId: t.id, target: "2026-11-06" });
+    await updateTask(w.ctx({ now: "2026-10-27T01:00:00.000Z" }), { taskId: t.id, patch: { target: "2026-11-05" } });
+    expect((await w.repo.tasks.get(t.id))?.postponed).toBe(1);
+    const log = buildTaskLog((await getTaskLog(w.repo, t.id)).entries);
+    expect(log.due.map((e) => [e.kind, e.from, e.to])).toEqual([
+      ["dueChanged", "2026-11-06", "2026-11-05"],
+      ["postponed", "2026-10-30", "2026-11-06"],
+    ]);
+  });
+
+  it("counts once when retried: after a crash, after an answer that got lost, and after another change", async () => {
+    const w = world();
+    const p = await project(w);
+    const t = await add(w, p.id, "Item", { fields: { target: "2026-10-30" } });
+    const ctx = w.ctx();
+    w.repo.beforeWrite = (op) => {
+      if (op === "tasks.update") throw new Error("crash");
+    };
+    await expect(postponeTask(ctx, { taskId: t.id, target: "2026-11-06" })).rejects.toThrow("crash");
+    w.repo.beforeWrite = null;
+    await postponeTask(ctx, { taskId: t.id, target: "2026-11-06" });
+    await postponeTask(ctx, { taskId: t.id, target: "2026-11-06" });
+    await updateTask(w.ctx(), { taskId: t.id, patch: { actionBy: "PE team" } });
+    const again = await postponeTask(ctx, { taskId: t.id, target: "2026-11-06" });
+    expect(again.upserts[0]).toMatchObject({ target: "2026-11-06", postponed: 1, actionBy: "PE team" });
+    expect(await historyOfType(w, "task.postponed")).toHaveLength(1);
+  });
+
+  it("refuses an earlier date, a task without a due date, a completed and a deleted one", async () => {
+    const w = world();
+    const p = await project(w);
+    const t = await add(w, p.id, "Item", { fields: { target: "2026-10-30" } });
+    await expectAppError(postponeTask(w.ctx(), { taskId: t.id, target: "2026-10-29" }), "VALIDATION", /after the current due date/);
+    await expectAppError(postponeTask(w.ctx(), { taskId: t.id, target: "later" }), "VALIDATION", /new due date/);
+    await expectAppError(postponeTask(w.ctx(), { taskId: (await add(w, p.id, "No date")).id, target: "2026-11-01" }), "VALIDATION", /no due date/);
+    await updateTask(w.ctx(), { taskId: t.id, patch: { status: "CLOSED" } });
+    await expectAppError(postponeTask(w.ctx(), { taskId: t.id, target: "2026-11-01" }), "VALIDATION", /completed/);
+    await archiveTask(w.ctx(), { taskId: t.id });
+    await expectAppError(postponeTask(w.ctx(), { taskId: t.id, target: "2026-11-01" }), "VALIDATION", /deleted/);
+    expect(await historyOfType(w, "task.postponed")).toHaveLength(0);
+  });
+});
+
+describe("recordTaskProgress", () => {
+  it("keeps every entry in the log, the same text twice too, and shows the last one as Progress", async () => {
+    const w = world();
+    const p = await project(w);
+    const t = await add(w, p.id, "Item", { fields: { progress: "Started" } });
+    const texts = ["Called the factory\nNo answer", "Chased again", "Chased again"];
+    for (const [i, text] of texts.entries()) await recordTaskProgress(w.ctx({ now: `2026-10-2${6 + i}T01:00:00.000Z` }), { taskId: t.id, text });
+    await updateTask(w.ctx({ now: "2026-10-29T01:00:00.000Z" }), { taskId: t.id, patch: { progress: "Typed in the grid" } });
+    expect(await w.repo.tasks.get(t.id)).toMatchObject({ progress: "Typed in the grid", status: "OPEN" });
+    const log = await getTaskLog(w.repo, t.id);
+    expect(log.more).toBe(false);
+    expect(buildTaskLog(log.entries).progress.map((e) => e.text)).toEqual(["Typed in the grid", "Chased again", "Chased again", "Called the factory\nNo answer", "Started"]);
+    const rows = await historyOfType(w, "task.progress");
+    expect(rows[2].summary).toBe('C0822 · Task 1 "Item": Called the factory No answer');
+  });
+
+  it("is safe to retry and refuses an empty text or a deleted task", async () => {
+    const w = world();
+    const p = await project(w);
+    const t = await add(w, p.id, "Item");
+    const ctx = w.ctx();
+    w.repo.beforeWrite = (op) => {
+      if (op === "tasks.update") throw new Error("crash");
+    };
+    await expect(recordTaskProgress(ctx, { taskId: t.id, text: "Once" })).rejects.toThrow("crash");
+    w.repo.beforeWrite = null;
+    await recordTaskProgress(ctx, { taskId: t.id, text: "Once" });
+    await recordTaskProgress(ctx, { taskId: t.id, text: "Once" });
+    expect(await historyOfType(w, "task.progress")).toHaveLength(1);
+    expect((await w.repo.tasks.get(t.id))?.progress).toBe("Once");
+    await expectAppError(recordTaskProgress(w.ctx(), { taskId: t.id, text: "  \n" }), "VALIDATION", /what happened/);
+    await archiveTask(w.ctx(), { taskId: t.id });
+    await expectAppError(recordTaskProgress(w.ctx(), { taskId: t.id, text: "x" }), "VALIDATION", /deleted/);
   });
 });
 
