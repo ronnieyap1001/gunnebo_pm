@@ -73,6 +73,10 @@ export const SHORTCUT_SECTIONS: ShortcutSection[] = [
     title: "Tasks",
     path: "/tasks",
     rows: [
+      { keys: [["Q"]], what: "Add a task" },
+      { keys: [["#"]], what: "In a task's name: bucket, and its section (#C0822/Civil)" },
+      { keys: [["@"]], what: "In a task's name: category (@email)" },
+      { keys: [["P"], ["1–4"]], join: "then", what: "In a task's name: priority, from Urgent to Low" },
       { keys: [["Enter"], ["F2"]], join: "or", what: "Edit the cell (Grid)" },
       { keys: [["mod", "Enter"]], what: "Record progress (in the box on a task's card)" },
       { keys: [["Esc"]], what: "Cancel the edit, or close the card" },

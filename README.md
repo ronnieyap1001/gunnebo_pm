@@ -144,11 +144,34 @@ Tasks live in the Notion database **Tasks**; every change is recorded in History
 views, switched at the top: **Grid** (the default) and **Board**.
 
 **Grid** works like Microsoft Planner's grid: one plain, numbered table of every task in the order it was added, with
-Task name, Start, Finish (the day it was completed), Bucket (the project), Priority, Task type, Assigned to and Due.
+Task name, Start, Finish (the day it was completed), Bucket (the project), Priority, Task type, Category, Assigned to
+and Due.
 Click a cell to change it in place (Enter saves, Esc cancels); Priority (Urgent, Important, Medium, Low; unset counts
 as Medium) and Task type open a short menu. The circle completes a task (it stays in the list, struck through),
 **Open** (on hover) shows all of it, and **Add new task** at the bottom adds one. For a task with subtasks, Start and
 Due come from the subtasks, as on the Gantt, and can't be typed.
+
+**Quick entry** works like Todoist: type everything in the task's name, and what is recognised fills in the other
+fields and leaves the name. `Review the API tomorrow 3pm p1 #C0822/Civil @email follow up` becomes the task "Review the
+API": due tomorrow at 15:00, Urgent, bucket C0822, section Civil, category email, type Follow up.
+
+| Type | It sets |
+|---|---|
+| `p1` `p2` `p3` `p4` | Priority: Urgent, Important, Medium, Low (Medium when nothing is typed) |
+| `#project` | Bucket, by the project's code or name; capitals don't matter. A # that names no project stays in the name |
+| `#project/section` | Bucket and **Section** |
+| `@category` | **Category** |
+| `follow up`, `info` | Task type (**To do** when nothing is typed) |
+| `today`, `tomorrow`, `next week` (7 days from today), `fri`, `15 Jan`, `15/1`, `in 3 days`, `今天`, `明天`, `下周五`, `1月15日`, `3天后` | Due date |
+| `3pm`, `15:00`, `tomorrow 9am`, `下午3点` | Due time (today, or tomorrow when the time has passed) |
+| `from Monday`, `3 Jan to 5 Jan`, `从周一到周五` | Start (and due) date |
+
+- What is recognised is highlighted while you type and listed under the box. Click it there to keep it as plain text
+  (e.g. "Follow up with SITA").
+- After **#** and **@** a list shows the projects, sections and categories in use: arrows, then **Enter** or **Tab**.
+- It works wherever a task's name is typed on this page: **Add new task** (or press **Q**), a card on the Board, and
+  when you rename a task (only what you add to the name is read).
+- A new task starts with an empty Start, 0 %, Not started.
 
 **Filter and sort** work on every field, as in Notion, in both views:
 
@@ -171,14 +194,14 @@ everywhere else. If an entry can't be saved, its text comes back into the box. P
 Gantt is added to the same log.
 
 **Board** works like Microsoft Planner: one card per task, in columns. **Group by** switches the columns between
-Progress (Not started, In progress, On hold, Completed), Task type (**Follow up**, **Action**, **Info**), Assigned to
+Progress (Not started, In progress, On hold, Completed), Task type (**To do**, **Follow up**, **Action**, **Info**), Assigned to
 and Project.
 
 - Drag a card to another column to change its progress, type or person (by project, cards stay put).
 - Tick the circle on a card to complete it. Completed tasks fold away under each column.
-- **+ Add task** at the top of a column: type the name, pick the project, press **Enter**.
-- Click a card for its details: name, type, assigned to, progress, start and due dates, postponements, the progress
-  log, percent done, notes.
+- **+ Add task** at the top of a column: type the task (quick entry works here too), pick the project, press **Enter**.
+- Click a card for its details: name, section, category, type, assigned to, progress, start and due dates, due time,
+  postponements, the progress log, percent done, notes.
 - The search looks in names, notes and projects; **Late** shows only late tasks.
 
 The cards are the same tasks as on the Gantt, so a change on one shows on the other.
@@ -221,7 +244,7 @@ The cards are the same tasks as on the Gantt, so a change on one shows on the ot
 | "Gunnebo PM needs one more setting" | Add the missing variable in Vercel (Settings → Environment Variables), then **Deployments → ⋯ → Redeploy** |
 | Setup says the Notion page isn't connected | In Notion, open **Gunnebo PM**, **••• → Connections**, add **Gunnebo PM app**, then click **Check again** |
 | "Notion is busy" or "Notion may be busy" | Wait a minute and click **Try again**. Long jobs resume by themselves |
-| The app opens on Setup after an update, with **Repair databases** | Click **Repair databases**. Updates that add a database or a column (such as a task's **Postponed**) need this once; your data is kept |
+| The app opens on Setup after an update, with **Repair databases** | Click **Repair databases**. Updates that add a database or a column (such as a task's **Category**) need this once; your data is kept |
 | "Too many wrong passwords" | Wait 15 minutes, then sign in again |
 | You forgot the password | Change `APP_PASSWORD` in Vercel and redeploy |
 | You lost a laptop or phone that was signed in | **Settings → Sign out everywhere**. To be completely sure, also change `APP_PASSWORD` and redeploy |

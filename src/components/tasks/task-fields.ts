@@ -20,8 +20,10 @@ export type GridColKey =
   | "start"
   | "closeDate"
   | "bucket"
+  | "section"
   | "priority"
   | "taskType"
+  | "category"
   | "actionBy"
   | "target"
   | "postponed"
@@ -55,13 +57,15 @@ export interface GridColDef extends FieldDef {
 
 /** Every column the grid can show, in order. Task name is always shown. */
 export const GRID_COLUMNS: readonly GridColDef[] = [
-  { key: "start", label: "Start", kind: "date", width: 104 },
-  { key: "closeDate", label: "Finish", kind: "date", width: 104, title: "Close date: the day the task was completed", menuLabel: "Finish (close date)" },
-  { key: "bucket", label: "Bucket", kind: "choice", width: 120, title: "The task's project; pick another to move the task", menuLabel: "Bucket (project)", required: true },
-  { key: "priority", label: "Priority", kind: "choice", width: 116, required: true },
-  { key: "taskType", label: "Task type", kind: "choice", width: 116 },
-  { key: "actionBy", label: "Assigned to", kind: "person", width: 170 },
-  { key: "target", label: "Due", kind: "date", width: 172 },
+  { key: "start", label: "Start", kind: "date", width: 98 },
+  { key: "closeDate", label: "Finish", kind: "date", width: 98, title: "Close date: the day the task was completed", menuLabel: "Finish (close date)" },
+  { key: "bucket", label: "Bucket", kind: "choice", width: 132, title: "The task's project; pick another to move the task", menuLabel: "Bucket (project)", required: true },
+  { key: "section", label: "Section", kind: "choice", width: 120, title: "Section of the project; type #project/section in a task's name to set it" },
+  { key: "priority", label: "Priority", kind: "choice", width: 104, required: true },
+  { key: "taskType", label: "Task type", kind: "choice", width: 92 },
+  { key: "category", label: "Category", kind: "choice", width: 100, title: "Type @category in a task's name to set it" },
+  { key: "actionBy", label: "Assigned to", kind: "person", width: 140 },
+  { key: "target", label: "Due", kind: "date", width: 176 },
   { key: "postponed", label: "Postponed", kind: "number", width: 104, title: "How many times the due date was postponed", menuLabel: "Postponed (times)", required: true },
   { key: "status", label: "Status", kind: "choice", width: 116, required: true },
   { key: "percent", label: "Percent", kind: "number", width: 88, required: true },
@@ -75,7 +79,7 @@ export const GRID_COLUMNS: readonly GridColDef[] = [
 ];
 
 /** Shown until the person picks: the Planner columns. */
-export const DEFAULT_GRID_COLUMNS: readonly GridColKey[] = ["start", "closeDate", "bucket", "priority", "taskType", "actionBy", "target"];
+export const DEFAULT_GRID_COLUMNS: readonly GridColKey[] = ["start", "closeDate", "bucket", "priority", "taskType", "category", "actionBy", "target"];
 
 export function isGridColKey(k: unknown): k is GridColKey {
   return typeof k === "string" && GRID_COLUMNS.some((c) => c.key === k);
@@ -118,6 +122,8 @@ function valueOf(t: Task, key: FieldKey, ctx: FieldContext): string | number | n
     case "priority":
       return effectivePriority(t.priority);
     case "taskType":
+    case "section":
+    case "category":
     case "actionBy":
       return t[key].trim().toLowerCase();
     case "lastModified":
@@ -395,8 +401,25 @@ export interface Option {
   label: string;
 }
 
+/** Sections and categories are free text: what can be picked is what tasks already have. */
+export interface TagsInUse {
+  section: readonly string[];
+  category: readonly string[];
+}
+const NO_TAGS: TagsInUse = { section: [], category: [] };
+
+/** Each text once (letter case ignored, the first spelling kept), A to Z. */
+export function distinct(values: Iterable<string>): string[] {
+  const m = new Map<string, string>();
+  for (const raw of values) {
+    const v = raw.trim();
+    if (v && !m.has(v.toLowerCase())) m.set(v.toLowerCase(), v);
+  }
+  return [...m.values()].sort((a, b) => a.localeCompare(b, "en-GB", { numeric: true, sensitivity: "base" }));
+}
+
 /** What a "choice" or "person" filter offers. */
-export function optionsOf(field: FieldKey, projects: readonly GanttProjectDTO[], people: readonly string[]): Option[] {
+export function optionsOf(field: FieldKey, projects: readonly GanttProjectDTO[], people: readonly string[], inUse: TagsInUse = NO_TAGS): Option[] {
   switch (field) {
     case "bucket":
       return projects.map((p) => ({ id: p.id, label: `${p.code} · ${p.name}` }));
@@ -406,6 +429,9 @@ export function optionsOf(field: FieldKey, projects: readonly GanttProjectDTO[],
       return TASK_STATUSES.map((s) => ({ id: s, label: TASK_STATUS_LABELS[s] }));
     case "taskType":
       return [...TASK_TYPES.map((t) => ({ id: t.toLowerCase(), label: t })), { id: "", label: "(no type)" }];
+    case "section":
+    case "category":
+      return [...inUse[field].map((v) => ({ id: v.toLowerCase(), label: v })), { id: "", label: `(no ${field})` }];
     case "actionBy":
       return [{ id: "", label: "(unassigned)" }, ...people.map((p) => ({ id: p.toLowerCase(), label: p }))];
     default:
@@ -446,7 +472,7 @@ export function describeFilter(f: TaskFilter, options: readonly Option[]): strin
  * What a task added while filters are on starts with, so it shows in the list it was added to (as in Notion): the
  * value of each "is" filter with one pick. Nothing when any one filter is enough.
  */
-export function newTaskDefaults(filters: readonly TaskFilter[], match: Match, people: readonly string[]): { projectId: string | null; fields: Record<string, unknown> } {
+export function newTaskDefaults(filters: readonly TaskFilter[], match: Match, people: readonly string[], inUse: TagsInUse = NO_TAGS): { projectId: string | null; fields: Record<string, unknown> } {
   const active = filters.filter(isActive);
   const fields: Record<string, unknown> = {};
   let projectId: string | null = null;
@@ -457,6 +483,7 @@ export function newTaskDefaults(filters: readonly TaskFilter[], match: Match, pe
     if (f.field === "bucket") projectId = v;
     else if (f.field === "priority") fields.priority = v;
     else if (f.field === "taskType") fields.taskType = TASK_TYPES.find((t) => t.toLowerCase() === v) ?? "";
+    else if (f.field === "section" || f.field === "category") fields[f.field] = inUse[f.field].find((x) => x.toLowerCase() === v) ?? "";
     else if (f.field === "actionBy") fields.actionBy = people.find((p) => p.toLowerCase() === v) ?? "";
     else if (f.field === "status" && isTaskStatus(v) && !isTaskDone(v)) fields.status = v;
   }
@@ -478,7 +505,7 @@ export function sortHint(field: FieldKey, dir: SortDir): string {
   const [first, last] = ((): [string, string] => {
     if (field === "priority") return ["Urgent", "Low"];
     if (field === "status") return ["Open", "Cancelled"];
-    if (field === "taskType") return ["Follow up", "Info"];
+    if (field === "taskType") return ["To do", "Info"];
     const kind = fieldDef(field).kind;
     return kind === "date" ? ["Earliest", "Latest"] : kind === "number" ? ["Low", "High"] : ["A", "Z"];
   })();
@@ -500,6 +527,9 @@ function compareBy(a: Task, b: Task, field: FieldKey, ctx: FieldContext): number
     }
     case "bucket":
       return text(ctx.projectById.get(a.projectId)?.code ?? "", ctx.projectById.get(b.projectId)?.code ?? "");
+    // By the time of day too; one without a time counts as the end of its day.
+    case "target":
+      return cmp(a.target ?? "", b.target ?? "") || cmp(a.targetTime || "24:00", b.targetTime || "24:00");
     // To the minute, not the day a filter compares.
     case "lastModified":
       return cmp(a.lastModified, b.lastModified);

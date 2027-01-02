@@ -17,6 +17,9 @@ function task(id: string, extra: Partial<Task> = {}): Task {
     parentId: null,
     order: seq,
     lastModified: "2026-12-14T01:00:00.000Z",
+    targetTime: "",
+    section: "",
+    category: "",
     postponed: 0,
     archived: false,
     createdAt: `2026-12-01T00:00:${String(seq).padStart(2, "0")}.000Z`,
@@ -64,6 +67,7 @@ describe("Tasks board", () => {
     const shown = boardTasks(tasks, NO_FILTERS, ctx);
     const byType = buildColumns(shown, "taskType", projects);
     expect(byType.map((c) => [c.label, c.tasks.map((t) => t.id), c.done.map((t) => t.id)])).toEqual([
+      ["To do", [], []],
       ["Follow up", ["a"], []],
       ["Action", ["b"], []],
       ["Info", [], ["c"]],
@@ -81,8 +85,8 @@ describe("Tasks board", () => {
     expect(dropPatch(tasks[0], notStarted)).toBeNull();
     expect(dropPatch(tasks[3], completed)).toBeNull();
     const byType = buildColumns([], "taskType", projects);
-    expect(dropPatch(tasks[0], byType[2])).toEqual({ taskType: "Info" });
-    expect(dropPatch(tasks[3], byType[3])).toBeNull();
+    expect(dropPatch(tasks[0], byType[3])).toEqual({ taskType: "Info" });
+    expect(dropPatch(tasks[3], byType[4])).toBeNull();
   });
 
   it("shows initials", () => {

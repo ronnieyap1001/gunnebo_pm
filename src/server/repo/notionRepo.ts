@@ -16,6 +16,7 @@ import type {
   SystemFieldKey,
   Value,
 } from "@/domain/types";
+import { timeOfDay } from "@/domain/gantt";
 import type { NotionLike, PropValue, PropWrite, PropWrites, QueryArgs, QueryFilter } from "@/server/notion/client";
 import { historyHash } from "@/server/services/historyHash";
 import {
@@ -952,6 +953,9 @@ export function createNotionRepo(notion: NotionLike, registry: RegistryHandle | 
       progress: r.text("progress"),
       start: r.day("start"),
       target: r.day("target"),
+      targetTime: timeOfDay(r.text("targetTime")) ?? "",
+      section: r.text("section"),
+      category: r.text("category"),
       postponed: Math.max(0, Math.round(r.num("postponed") ?? 0)),
       actionBy: r.text("actionBy"),
       // Percent is a Notion percent number (0.5 = 50 %); typed in Notion it may be anything.
@@ -970,7 +974,7 @@ export function createNotionRepo(notion: NotionLike, registry: RegistryHandle | 
       createOp: r.optText("createOp"),
       lastOp: r.optText("lastOp"),
       wbs: r.optText("wbs"),
-      createdAt: r.created,
+      createdAt: normInstant(r.text("addedAt")) ?? r.created,
     } satisfies StoredTask);
   }
   async function taskWrites(e: DbEntry, t: Partial<TaskInput>): Promise<Writes> {
@@ -991,6 +995,9 @@ export function createNotionRepo(notion: NotionLike, registry: RegistryHandle | 
     if (has(t, "progress")) w.text("progress", t.progress, "The progress");
     if (has(t, "start")) w.instant("start", ymd(t.start));
     if (has(t, "target")) w.instant("target", ymd(t.target));
+    if (has(t, "targetTime")) w.text("targetTime", t.targetTime, "Due time");
+    if (has(t, "section")) w.text("section", t.section, "Section");
+    if (has(t, "category")) w.text("category", t.category, "Category");
     if (has(t, "postponed")) w.num("postponed", t.postponed);
     if (has(t, "actionBy")) w.text("actionBy", t.actionBy, "Action by");
     if (has(t, "percent")) w.num("percent", t.percent === undefined ? null : Math.round(t.percent) / 100);
@@ -1446,7 +1453,9 @@ export function createNotionRepo(notion: NotionLike, registry: RegistryHandle | 
       create: (input) =>
         call(async (reg) => {
           const e = entry(reg, "tasks");
-          return toTask(new Row(await createPage(e, await taskWrites(e, input)), e));
+          // Notion keeps the creation time to the minute; tasks typed one after the other need their order.
+          const w = (await taskWrites(e, input)).text("addedAt", createdNow());
+          return toTask(new Row(await createPage(e, w), e));
         }),
       update: (id, patch) =>
         call(async (reg) => {

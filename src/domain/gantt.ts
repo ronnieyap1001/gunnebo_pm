@@ -68,8 +68,10 @@ export function isTaskIssueType(issueType: string): boolean {
 }
 
 /** The kinds of task on the Tasks page. */
-export const TASK_TYPES = ["Follow up", "Action", "Info"] as const;
+export const TASK_TYPES = ["To do", "Follow up", "Action", "Info"] as const;
 export type TaskType = (typeof TASK_TYPES)[number];
+/** The type of a task added on the Tasks page when none is typed. */
+export const DEFAULT_TASK_TYPE: TaskType = "To do";
 
 /** The task type with this text (letter case and "follow-up" / "followup" ignored), or null. */
 export function canonicalTaskType(s: string): TaskType | null {
@@ -102,6 +104,8 @@ export const TASK_LIMITS = {
   actionBy: 200,
   baselineRevision: 100,
   version: 100,
+  section: 100,
+  category: 100,
   progress: 20_000,
   closingNote: 20_000,
   note: 20_000,
@@ -120,6 +124,9 @@ export type TaskFields = Pick<
   | "progress"
   | "start"
   | "target"
+  | "targetTime"
+  | "section"
+  | "category"
   | "actionBy"
   | "percent"
   | "status"
@@ -141,6 +148,9 @@ export const TASK_FIELD_KEYS: readonly (keyof TaskFields)[] = [
   "progress",
   "start",
   "target",
+  "targetTime",
+  "section",
+  "category",
   "actionBy",
   "percent",
   "status",
@@ -160,6 +170,9 @@ export const TASK_FIELD_LABELS: Readonly<Record<keyof TaskFields, string>> = {
   progress: "Progress",
   start: "Start",
   target: "Target date",
+  targetTime: "Due time",
+  section: "Section",
+  category: "Category",
   actionBy: "Action by",
   percent: "Percent",
   status: "Status",
@@ -198,6 +211,9 @@ export function newTaskFields(today: Ymd, item = ""): TaskFields {
     progress: "",
     start: today,
     target: null,
+    targetTime: "",
+    section: "",
+    category: "",
     actionBy: "",
     percent: 0,
     status: "OPEN",
@@ -219,6 +235,9 @@ export function taskFieldsOf(t: Task): TaskFields {
     progress: t.progress,
     start: t.start,
     target: t.target,
+    targetTime: t.targetTime ?? "",
+    section: t.section ?? "",
+    category: t.category ?? "",
     actionBy: t.actionBy,
     percent: t.percent,
     status: t.status,
@@ -257,6 +276,12 @@ function dateOrNull(v: unknown, label: string): Parsed<Ymd | null> {
   if (v === null || v === "") return { ok: true, value: null };
   if (typeof v === "string" && isValidYmd(v)) return { ok: true, value: v };
   return fail(`${label} must be a date.`);
+}
+
+/** "9:05" → "09:05"; null when it is not a time of day. */
+export function timeOfDay(s: string): string | null {
+  const m = /^\s*([01]?\d|2[0-3]):([0-5]\d)\s*$/.exec(s);
+  return m ? `${m[1].padStart(2, "0")}:${m[2]}` : null;
 }
 
 /**
@@ -303,6 +328,8 @@ export function parseTaskPatch(input: unknown): Parsed<TaskPatch> {
       }
       case "baselineRevision":
       case "version":
+      case "section":
+      case "category":
       case "issueType":
       case "actionBy": {
         const s = oneLine(raw ?? "");
@@ -332,6 +359,13 @@ export function parseTaskPatch(input: unknown): Parsed<TaskPatch> {
         const d = dateOrNull(raw, TASK_FIELD_LABELS[key]);
         if (!d.ok) return d;
         out[key] = d.value;
+        break;
+      }
+      case "targetTime": {
+        const s = oneLine(raw ?? "");
+        const time = s === "" ? "" : timeOfDay(s ?? "");
+        if (time === null) return fail("Due time must be a time such as 15:00.");
+        out.targetTime = time;
         break;
       }
       case "dateAdded": {
@@ -373,6 +407,7 @@ function has(patch: TaskPatch, key: keyof TaskFields): boolean {
  * - Percent: 100 closes an open task; some progress moves an Open task to In progress; less than 100 on a closed task
  *   reopens it as In progress.
  * - A close date typed on an open task closes it (100 %).
+ * - Without a target date there is no due time.
  * - A target date before the start moves the start to it. A start after the target moves the target with it, so the
  *   task keeps its length (as in MS Project). Both typed the wrong way round is refused.
  *
@@ -417,6 +452,7 @@ export function applyTaskRules(before: TaskFields, patch: TaskPatch, today: Ymd)
   }
 
   const merged: TaskFields = { ...before, ...stripUndefined(patch), status, percent, closeDate, start, target };
+  if (!target) merged.targetTime = "";
   const out: TaskPatch = {};
   for (const k of TASK_FIELD_KEYS) {
     if (merged[k] !== before[k]) (out as Record<string, unknown>)[k] = merged[k];
@@ -745,7 +781,7 @@ export function visibleRows(input: {
 export function taskMatchesText(t: Task, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  return [t.item, t.issueType, t.taskType ?? "", t.actionBy, t.progress, t.closingNote, t.note ?? "", t.baselineRevision ?? "", t.version ?? ""].some((s) => s.toLowerCase().includes(q));
+  return [t.item, t.issueType, t.taskType ?? "", t.actionBy, t.progress, t.closingNote, t.note ?? "", t.baselineRevision ?? "", t.version ?? "", t.section ?? "", t.category ?? ""].some((s) => s.toLowerCase().includes(q));
 }
 
 // ---------------------------------------------------------------------------

@@ -99,6 +99,8 @@ test("setting values colours the milestone and writes history", async ({ page })
   const storageRow = page.locator("tr", { has: page.getByRole("button", { name: "Storage at factory", exact: true }) });
   await expect(storageRow).toHaveAttribute("data-state", "NOT_APPLICABLE");
   await expect(page.getByText(/1 \/ 63 done/)).toBeVisible();
+  // Shown at once, saved a moment later (the Charter test counts on it).
+  await expect(page.getByText("Saving…")).toBeHidden({ timeout: 30_000 });
 });
 
 test("the Portfolio shows the project with its states", async ({ page }) => {
@@ -364,6 +366,54 @@ test("Tasks: filter and sort by any field, postpone the due date, record progres
   await expect(progress.getByRole("listitem")).toHaveCount(2);
   await expect(progress.getByRole("listitem").first()).toContainText("Quote received.");
   await expect(card.getByRole("list", { name: "Due date log" })).toContainText("Lift not free");
+});
+
+test("Tasks: quick entry fills in the fields from what is typed in the name", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/tasks");
+  const row = (item: string) => page.getByRole("row", { name: item, exact: true });
+  const saved = () => expect(page.getByText("Saving…")).toBeHidden({ timeout: 30_000 });
+  const cell = (field: string, item: string) => page.getByRole("cell", { name: `${field} of "${item}"` });
+
+  await page.getByRole("button", { name: "Add new task" }).click();
+  const name = page.getByLabel("Name of the new task");
+  // # lists the projects; Enter picks one, and only the next Enter adds the task.
+  await name.pressSequentially("E2E review the API tomorrow 3pm p1 @email follow up #c09");
+  await expect(page.getByRole("listbox", { name: "Buckets (projects)" }).getByRole("option")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(name).toHaveValue("E2E review the API tomorrow 3pm p1 @email follow up #C0999 ");
+  await page.keyboard.press("Enter");
+  await expect(name).toHaveValue("");
+  await expect(row("E2E review the API")).toContainText("C0999");
+  await expect(row("E2E review the API")).toContainText("Urgent");
+  await expect(row("E2E review the API")).toContainText("Follow up");
+  await expect(cell("Category", "E2E review the API")).toHaveText("email");
+  await expect(cell("Due", "E2E review the API")).toContainText("15:00");
+  await expect(cell("Start", "E2E review the API")).toHaveText("");
+
+  // A click on what was recognised keeps it in the name. Without a type it is a To do.
+  await name.fill("E2E info tomorrow #C0999/Civil");
+  await page.getByRole("button", { name: 'Task type: Info. Keep "info" as plain text' }).click();
+  await page.keyboard.press("Enter");
+  await expect(row("E2E info")).toContainText("To do");
+  await expect(row("E2E info")).toContainText("C0999 / Civil");
+  await page.keyboard.press("Escape");
+
+  // Renaming reads only what is new in the name.
+  await cell("Task name", "E2E info").click();
+  await page.getByRole("combobox", { name: "Task name" }).fill("E2E info for the client p2 @email");
+  await page.keyboard.press("Enter");
+  await expect(row("E2E info for the client")).toContainText("Important");
+  await expect(row("E2E info for the client")).toContainText("To do");
+  await saved();
+
+  await page.reload();
+  await expect(cell("Category", "E2E info for the client")).toHaveText("email");
+  await expect(cell("Due", "E2E review the API")).toContainText("15:00");
+  await expect(cell("Start", "E2E review the API")).toHaveText("");
+  // In the order they were added, also those added within one minute.
+  const names = await page.locator("[role=table] [role=row][aria-label]").evaluateAll((rows) => rows.map((r) => r.getAttribute("aria-label")));
+  expect(names.filter((n) => n?.startsWith("E2E"))).toEqual(["E2E call the client", "E2E book the lift", "E2E send drawings", "E2E review the API", "E2E info for the client"]);
 });
 
 test("the Project Charter: add it to the template, sync, fill it in; it shares its data and is optional", async ({ page }) => {

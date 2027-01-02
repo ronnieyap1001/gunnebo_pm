@@ -247,6 +247,7 @@ export function valueOf(t: Task, col: ColKey): unknown {
 
 /** Colours of the task types (Tasks page). */
 const TASK_TYPE_TONE: Readonly<Record<string, string>> = {
+  "To do": "border-purple-300 bg-purple-50 text-purple-800 dark:border-purple-800 dark:bg-purple-950 dark:text-purple-200",
   "Follow up": "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200",
   Action: "border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200",
   Info: "border-border bg-muted text-muted-foreground",

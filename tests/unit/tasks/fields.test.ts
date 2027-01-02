@@ -3,6 +3,7 @@ import { buildColumns, gridRows } from "@/components/tasks/board-model";
 import {
   DATE_PERIODS,
   describeFilter,
+  distinct,
   GRID_COLUMNS,
   isActive,
   matchesFilters,
@@ -37,6 +38,9 @@ function task(id: string, extra: Partial<Task> = {}): Task {
     projectId: "P1",
     parentId: null,
     order: seq,
+    targetTime: "",
+    section: "",
+    category: "",
     postponed: 0,
     lastModified: "2026-12-30T10:00:00.000Z",
     archived: false,
@@ -153,6 +157,16 @@ describe("filters on every field", () => {
     expect(newTaskDefaults(rules, "all", ["Alex Tan"])).toEqual({ projectId: "P2", fields: { actionBy: "Alex Tan", taskType: "Follow up" } });
     expect(newTaskDefaults(rules, "any", ["Alex Tan"])).toEqual({ projectId: null, fields: {} });
   });
+
+  it("section and category: the ones in use, or none", () => {
+    const some = [task("x", { section: "Civil works", category: "email" }), task("y", { section: "civil works", category: "Meeting" }), task("z")];
+    const inUse = { section: distinct(some.map((t) => t.section)), category: distinct(some.map((t) => t.category)) };
+    expect(inUse).toEqual({ section: ["Civil works"], category: ["email", "Meeting"] });
+    expect(optionsOf("category", projects, [], inUse)).toEqual([{ id: "email", label: "email" }, { id: "meeting", label: "Meeting" }, { id: "", label: "(no category)" }]);
+    const ids = (x: TaskFilter) => some.filter((t) => matchesFilters(t, [x], "all", ctx)).map((t) => t.id).join("");
+    expect([ids(f("section", "is", "civil works")), ids(f("category", "is", "meeting")), ids(f("category", "is", "")), ids(f("category", "isNot", "email"))]).toEqual(["xy", "y", "z", "yz"]);
+    expect(newTaskDefaults([f("section", "is", "civil works"), f("category", "is", "email")], "all", [], inUse).fields).toEqual({ section: "Civil works", category: "email" });
+  });
 });
 
 describe("sorting by every field", () => {
@@ -169,6 +183,12 @@ describe("sorting by every field", () => {
     expect(order({ field: "status", dir: "asc" })).toBe("acbd");
     expect(order({ field: "taskType", dir: "asc" })).toBe("acbd");
     for (const { key } of TASK_FIELDS) expect(order({ field: key, dir: "asc" }), key).toHaveLength(4);
+  });
+
+  it("sorts tasks due on the same day by their time, those without one last", () => {
+    const due = [task("x", { target: "2027-01-04" }), task("y", { target: "2027-01-04", targetTime: "15:00" }), task("z", { target: "2027-01-04", targetTime: "09:30" })];
+    expect(gridRows(due, taskComparator([{ field: "target", dir: "asc" }], ctx)).map((t) => t.id)).toEqual(["z", "y", "x"]);
+    expect(buildColumns(due, "status", projects)[0].tasks.map((t) => t.id)).toEqual(["z", "y", "x"]);
   });
 
   it("applies several sorts in order", () => {

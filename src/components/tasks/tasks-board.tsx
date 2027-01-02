@@ -13,7 +13,8 @@ import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, use
 import { toast } from "sonner";
 import { Calendar, CheckCircle2, ChevronDown, ChevronRight, Circle, Columns3, FileText, Grid3x3, Kanban, Loader2, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { formatYmd } from "@/domain/dates";
-import { buildTaskForest, effectivePriority, isOverdue, PRIORITIES, isTaskDone, rollupForest, TASK_ISSUE_TYPE, TASK_LIMITS, TASK_STATUS_LABELS, TASK_STATUS_TONE, TASK_TYPES } from "@/domain/gantt";
+import { quickFields, type QuickTask } from "@/domain/quickAdd";
+import { buildTaskForest, DEFAULT_TASK_TYPE, effectivePriority, isOverdue, PRIORITIES, isTaskDone, rollupForest, TASK_ISSUE_TYPE, TASK_LIMITS, TASK_STATUS_LABELS, TASK_STATUS_TONE, TASK_TYPES } from "@/domain/gantt";
 import { TASK_STATUSES, type Task, type TaskStatus, type Ymd } from "@/domain/types";
 import type { GanttData, GanttProjectDTO } from "@/server/queries";
 import { cn } from "@/lib/utils";
@@ -56,11 +57,13 @@ import {
   type GroupBy,
 } from "./board-model";
 import { FilterBar, SortButton } from "./filter-bar";
-import { TaskGrid } from "./grid-view";
+import { CategoryLabel, QUICK_PLACEHOLDER, submitQuick, TaskGrid } from "./grid-view";
 import { postponedText, PostponeButton } from "./postpone";
 import { ProjectPicker } from "./project-picker";
+import { QuickInput, useQuickTask, type QuickSource } from "./quick-input";
 import {
   DEFAULT_GRID_COLUMNS,
+  distinct,
   GRID_COLUMNS,
   isActive,
   isGridColKey,
@@ -94,6 +97,8 @@ interface BoardPrefs {
   lastProject: string | null;
   /** Grid columns shown, in any order (Task name always is). */
   gridColumns: GridColKey[];
+  /** False in preferences saved before tasks had a category: that column is then shown once. */
+  categoryKnown: boolean;
 }
 
 const DEFAULT_BOARD_PREFS: BoardPrefs = {
@@ -103,6 +108,7 @@ const DEFAULT_BOARD_PREFS: BoardPrefs = {
   openDone: [],
   lastProject: null,
   gridColumns: [...DEFAULT_GRID_COLUMNS],
+  categoryKnown: true,
 };
 
 function readPrefs(): BoardPrefs {
@@ -123,16 +129,19 @@ function readPrefs(): BoardPrefs {
       sorts: readSorts(v.sorts),
       openDone: strings(v.openDone),
       lastProject: typeof v.lastProject === "string" ? v.lastProject : null,
-      gridColumns: Array.isArray(v.gridColumns) ? v.gridColumns.filter(isGridColKey) : [...DEFAULT_GRID_COLUMNS],
+      gridColumns: Array.isArray(v.gridColumns)
+        ? [...new Set([...v.gridColumns.filter(isGridColKey), ...(v.categoryKnown === true ? [] : (["category"] as const))])]
+        : [...DEFAULT_GRID_COLUMNS],
+      categoryKnown: true,
     };
   } catch {
     return DEFAULT_BOARD_PREFS;
   }
 }
 
-function dueText(ymd: Ymd, today: Ymd): string {
-  if (ymd === today) return "Today";
-  return formatYmd(ymd).replace(/ \d{4}$/, ymd.slice(0, 4) === today.slice(0, 4) ? "" : ` ${ymd.slice(0, 4)}`);
+function dueText(ymd: Ymd, time: string, today: Ymd): string {
+  const day = ymd === today ? "Today" : formatYmd(ymd).replace(/ \d{4}$/, ymd.slice(0, 4) === today.slice(0, 4) ? "" : ` ${ymd.slice(0, 4)}`);
+  return time ? `${day} ${time}` : day;
 }
 
 export function TasksBoard({ data, displayName, initialView = "grid" }: { data: GanttData; displayName: string; initialView?: TasksView }) {
@@ -151,6 +160,7 @@ export function TasksBoard({ data, displayName, initialView = "grid" }: { data: 
   const [openFilter, setOpenFilter] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
+  const [addSignal, setAddSignal] = useState(0);
   const [reloading, setReloading] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -202,6 +212,13 @@ export function TasksBoard({ data, displayName, initialView = "grid" }: { data: 
       e.preventDefault();
       searchRef.current?.focus();
     },
+    // As in Todoist.
+    q: (e) => {
+      if (document.querySelector("[role='dialog'][data-state='open']")) return;
+      e.preventDefault();
+      if (view === "grid") setAddSignal((n) => n + 1);
+      else setAdding(columns[0]?.key ?? null);
+    },
   });
 
   // A task with subtasks (on the Gantt) shows its start, due date and percent as rolled up from them, read-only.
@@ -213,7 +230,7 @@ export function TasksBoard({ data, displayName, initialView = "grid" }: { data: 
       const r = rollups.get(t.id);
       if (!r) return t;
       ids.add(t.id);
-      return { ...t, start: r.start, target: r.target, percent: r.percent };
+      return { ...t, start: r.start, target: r.target, targetTime: "", percent: r.percent };
     });
     return { taskList: list, summaryIds: ids as ReadonlySet<string> };
   }, [tasks]);
@@ -234,6 +251,13 @@ export function TasksBoard({ data, displayName, initialView = "grid" }: { data: 
     }
     return [...m.values()].sort((a, b) => a.localeCompare(b, "en-GB", { sensitivity: "base" }));
   }, [meta.people, taskList]);
+  const inUse = useMemo(() => ({ section: distinct(taskList.map((t) => t.section)), category: distinct(taskList.map((t) => t.category)) }), [taskList]);
+  const quick = useMemo<QuickSource>(() => {
+    const byProject = new Map<string, string[]>();
+    for (const t of taskList) if (t.section) byProject.set(t.projectId, [...(byProject.get(t.projectId) ?? []), t.section]);
+    const sections = Object.fromEntries([...byProject].map(([id, names]) => [id, distinct(names)]));
+    return { today: meta.today, timeZone: data.timeZone, projects: meta.projects, categories: inUse.category, sections };
+  }, [meta.today, data.timeZone, meta.projects, inUse, taskList]);
   /** Buckets to pick: every project that is not archived (a closed project can still have tasks to do). */
   const bucketProjects = meta.projects;
   const late = useMemo(() => allTasks.filter((t) => isOverdue(t, meta.today)).length, [allTasks, meta.today]);
@@ -264,7 +288,7 @@ export function TasksBoard({ data, displayName, initialView = "grid" }: { data: 
     api.updateTask(t.id, { status: isTaskDone(t.status) ? "OPEN" : "CLOSED" });
   }
 
-  const optionsFor = (field: FieldKey) => optionsOf(field, meta.projects, people);
+  const optionsFor = (field: FieldKey) => optionsOf(field, meta.projects, people, inUse);
 
   /** Adds a filter on a field and opens it. */
   function addFilter(field: FieldKey) {
@@ -274,15 +298,35 @@ export function TasksBoard({ data, displayName, initialView = "grid" }: { data: 
   }
 
   /** What a task added now starts with, so that the filters show it. */
-  const defaults = newTaskDefaults(prefs.filters.rules, prefs.filters.match, people);
+  const defaults = newTaskDefaults(prefs.filters.rules, prefs.filters.match, people, inUse);
   const defaultProject = defaults.projectId ?? prefs.lastProject;
 
-  function addTask(col: BoardColumn, item: string, projectId: string) {
-    const fields: Record<string, unknown> = { item, issueType: TASK_ISSUE_TYPE, ...defaults.fields, ...(col.patch ?? {}) };
+  function addTask(col: BoardColumn, q: QuickTask, projectId: string) {
+    // What is typed counts more than the column and the filters it is added under. Start stays empty unless typed.
+    const fields: Record<string, unknown> = {
+      issueType: TASK_ISSUE_TYPE,
+      taskType: DEFAULT_TASK_TYPE,
+      start: null,
+      ...defaults.fields,
+      ...(col.patch ?? {}),
+      ...quickFields(q),
+    };
     if (fields.status === "CLOSED") delete fields.status;
     const id = api.createTask({ projectId, parentId: null, fields });
-    if (id && !col.projectId) update({ lastProject: projectId });
+    if (!id) return id;
+    if (!col.projectId) update({ lastProject: projectId });
+    const added = store.getState().tasks[id];
+    if (added && boardTasks([added], filters, fieldCtx).length === 0) toast.success("Task added", { description: "The search or filters on this page hide it." });
     return id;
+  }
+
+  /** A name was edited: what was recognised in it fills in the other fields. */
+  function renameTask(t: Task, q: QuickTask) {
+    const { item, ...fields } = quickFields(q);
+    // Only "friday" or "@email" typed over the name: the name stays.
+    const named = item !== "" || !q.matches.length;
+    if (named ? item !== t.item || q.matches.length : true) api.updateTask(t.id, named ? { item, ...fields } : fields);
+    if (q.projectId && q.projectId !== t.projectId) api.moveTaskToProject(t.id, q.projectId);
   }
 
   const filtered = search.trim() !== "" || prefs.filters.lateOnly || prefs.filters.rules.some(isActive);
@@ -465,8 +509,11 @@ export function TasksBoard({ data, displayName, initialView = "grid" }: { data: 
           projectById={projectById}
           bucketProjects={bucketProjects}
           defaultProject={defaultProject}
-          onAdd={(item, projectId) => addTask({ key: "grid", label: "Tasks", patch: null, tasks: [], done: [] }, item, projectId)}
+          onAdd={(q, projectId) => addTask({ key: "grid", label: "Tasks", patch: null, tasks: [], done: [] }, q, projectId)}
+          quick={quick}
+          addSignal={addSignal}
           onChange={(id, patch) => api.updateTask(id, patch)}
+          onRename={(id, q) => tasks[id] && renameTask(tasks[id], q)}
           onOpen={setOpenId}
           summaryIds={summaryIds}
           onMoveProject={(id, projectId) => api.moveTaskToProject(id, projectId)}
@@ -501,7 +548,8 @@ export function TasksBoard({ data, displayName, initialView = "grid" }: { data: 
                 defaultProject={defaultProject}
                 adding={adding === col.key}
                 onAddOpen={(on) => setAdding(on ? col.key : null)}
-                onAdd={(item, projectId) => addTask(col, item, projectId)}
+                onAdd={(q, projectId) => addTask(col, q, projectId)}
+                quick={quick}
                 showDone={prefs.openDone.includes(col.key)}
                 onToggleDone={() =>
                   update({ openDone: prefs.openDone.includes(col.key) ? prefs.openDone.filter((k) => k !== col.key) : [...prefs.openDone, col.key] })
@@ -530,6 +578,8 @@ export function TasksBoard({ data, displayName, initialView = "grid" }: { data: 
         onMoveProject={(projectId) => openTask && api.moveTaskToProject(openTask.id, projectId)}
         onClose={() => setOpenId(null)}
         onChange={(patch) => openTask && api.updateTask(openTask.id, patch)}
+        onRename={(q) => openTask && renameTask(tasks[openTask.id] ?? openTask, q)}
+        quick={quick}
         api={api}
         timeZone={data.timeZone}
         displayName={displayName}
@@ -556,7 +606,8 @@ function Column(props: {
   defaultProject: string | null;
   adding: boolean;
   onAddOpen: (on: boolean) => void;
-  onAdd: (item: string, projectId: string) => string | null;
+  onAdd: (task: QuickTask, projectId: string) => string | null;
+  quick: QuickSource;
   showDone: boolean;
   onToggleDone: () => void;
   onOpen: (id: string) => void;
@@ -592,6 +643,7 @@ function Column(props: {
           fixedProject={col.projectId ? props.projectById.get(col.projectId) : undefined}
           defaultProject={props.defaultProject}
           onAdd={props.onAdd}
+          quick={props.quick}
           onClose={() => props.onAddOpen(false)}
         />
       ) : (
@@ -635,52 +687,52 @@ function AddCard(props: {
   bucketProjects: GanttProjectDTO[];
   fixedProject?: GanttProjectDTO;
   defaultProject: string | null;
-  onAdd: (item: string, projectId: string) => string | null;
+  onAdd: (task: QuickTask, projectId: string) => string | null;
+  quick: QuickSource;
   onClose: () => void;
 }) {
-  const [text, setText] = useState("");
-  const [projectId, setProjectId] = useState<string>(() => {
+  const q = useQuickTask(props.quick);
+  const [picked, setPicked] = useState<string>(() => {
     if (props.fixedProject) return props.fixedProject.id;
     if (props.defaultProject && props.bucketProjects.some((p) => p.id === props.defaultProject)) return props.defaultProject;
     return props.bucketProjects[0]?.id ?? "";
   });
   const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => ref.current?.focus(), []);
+  const projectId = q.task.projectId ?? picked;
   const submit = () => {
-    const item = text.trim();
-    if (!item) return;
-    if (!projectId) {
-      toast.error("Choose the project the task belongs to.");
-      return;
-    }
-    if (props.onAdd(item, projectId)) setText("");
+    submitQuick(q, projectId, props.onAdd);
     ref.current?.focus();
   };
   return (
     <div className="mb-2 space-y-2 rounded-lg border bg-background p-2 shadow-sm">
-      <Input
-        ref={ref}
-        value={text}
-        maxLength={TASK_LIMITS.item}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            submit();
-          } else if (e.key === "Escape") {
-            e.preventDefault();
-            props.onClose();
-          }
-        }}
-        placeholder="Enter a task name"
-        aria-label="Task name"
-        className="h-8"
+      <QuickInput
+        q={q}
+        inputRef={ref}
+        autoFocus
+        inline
+        onEnter={submit}
+        onEscape={props.onClose}
+        placeholder={QUICK_PLACEHOLDER}
+        label="Task name"
+        textClassName="px-2.5 text-sm"
+        boxClassName={FIELD_BOX}
       />
       {props.fixedProject ? null : (
-        <ProjectPicker projects={props.bucketProjects} value={projectId || null} onPick={setProjectId} label="Project of the new task" field className="text-xs" />
+        <ProjectPicker
+          projects={props.bucketProjects}
+          value={projectId || null}
+          onPick={(id) => {
+            const typed = q.task.matches.find((m) => m.kind === "project");
+            if (typed) q.dismiss(typed);
+            setPicked(id);
+          }}
+          label="Project of the new task"
+          field
+          className="text-xs"
+        />
       )}
       <div className="flex gap-2">
-        <Button size="sm" className="h-7 flex-1" onClick={submit} disabled={!text.trim()}>
+        <Button size="sm" className="h-7 flex-1" onClick={submit} disabled={!q.task.item}>
           Add task
         </Button>
         <Button size="sm" variant="ghost" className="h-7" onClick={props.onClose}>
@@ -741,8 +793,11 @@ function Card({
       )}
     >
       {style ? <span className={cn("absolute inset-x-0 top-0 h-1", style.bar)} aria-hidden /> : null}
-      {t.taskType ? (
-        <span className={cn("mb-1.5 inline-block rounded px-1.5 py-0.5 text-[11px] font-medium", style?.chip ?? "bg-muted")}>{t.taskType}</span>
+      {t.taskType || t.category ? (
+        <div className="mb-1.5 flex flex-wrap items-center gap-1">
+          {t.taskType ? <span className={cn("inline-block rounded px-1.5 py-0.5 text-[11px] leading-4 font-medium", style?.chip ?? "bg-muted")}>{t.taskType}</span> : null}
+          {t.category ? <CategoryLabel category={t.category} /> : null}
+        </div>
       ) : null}
       <div className="flex items-start gap-2">
         <button
@@ -777,10 +832,10 @@ function Card({
         {t.target ? (
           <span
             className={cn("inline-flex items-center gap-1 rounded px-1", late && "bg-[var(--state-b-solid)] font-medium text-white")}
-            title={late ? `Late: due ${formatYmd(t.target)}` : `Due ${formatYmd(t.target)}`}
+            title={`${late ? "Late: due" : "Due"} ${formatYmd(t.target)}${t.targetTime ? `, ${t.targetTime}` : ""}`}
           >
             <Calendar className="size-3" aria-hidden />
-            {dueText(t.target, today)}
+            {dueText(t.target, t.targetTime, today)}
           </span>
         ) : null}
         <PostponedBadge n={t.postponed} />
@@ -791,9 +846,9 @@ function Card({
           </span>
         ) : null}
         {t.note || t.progress ? <FileText className="size-3.5" aria-label="Has notes" /> : null}
-        {showProject && project ? (
-          <span className="truncate" title={`${project.code} · ${project.name}`}>
-            {project.code}
+        {(showProject && project) || t.section ? (
+          <span className="truncate" title={project ? `${project.code} · ${project.name}${t.section ? ` / ${t.section}` : ""}` : t.section}>
+            {[showProject ? project?.code : "", t.section].filter(Boolean).join(" / ")}
           </span>
         ) : null}
         <span
@@ -869,6 +924,54 @@ function TextBox({
   );
 }
 
+const FIELD_BOX = "h-8 rounded-md border border-input shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50";
+
+/** The name on a task's card. Saved with Enter or when leaving the box. */
+function NameBox({ task: t, summary, quick, onRename }: { task: Task; summary: boolean; quick: QuickSource; onRename: (q: QuickTask) => void }) {
+  const q = useQuickTask(quick, { original: t.item, dates: !summary });
+  const ref = useRef<HTMLInputElement>(null);
+  const commit = () => {
+    if (q.text.trim() !== t.item.trim()) {
+      // An empty name is refused; the old one comes back.
+      if (q.text.trim()) onRename(q.task);
+      q.reset(q.task.item || t.item);
+    }
+  };
+  return (
+    <QuickInput
+      q={q}
+      inputRef={ref}
+      inline
+      label="Task name"
+      onEnter={() => ref.current?.blur()}
+      onBlur={commit}
+      textClassName="px-3 text-base font-semibold"
+      boxClassName={cn(FIELD_BOX, "h-10")}
+    />
+  );
+}
+
+/** Time of day on the due date. */
+function TimeField({ value, disabled, title, onCommit }: { value: string; disabled: boolean; title?: string; onCommit: (v: string) => void }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  return (
+    <Input
+      type="time"
+      aria-label="Due time"
+      title={title}
+      value={text}
+      disabled={disabled}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => text !== value && onCommit(text)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+      }}
+      className="h-8"
+    />
+  );
+}
+
 function Label({ children }: { children: React.ReactNode }) {
   return <div className="mb-1 text-xs text-muted-foreground">{children}</div>;
 }
@@ -910,6 +1013,8 @@ function TaskDialog(props: {
   onMoveProject: (projectId: string) => void;
   onClose: () => void;
   onChange: (patch: Record<string, unknown>) => void;
+  onRename: (q: QuickTask) => void;
+  quick: QuickSource;
   onDelete: () => void;
   api: GanttApi;
   timeZone: string;
@@ -926,14 +1031,25 @@ function TaskDialog(props: {
               <DialogTitle className="sr-only">{t.item}</DialogTitle>
               <DialogDescription>{props.project ? `${props.project.code} · ${props.project.name}` : "Task"}</DialogDescription>
             </DialogHeader>
-            <TextBox label="Task name" value={t.item} max={TASK_LIMITS.item} onCommit={(v) => set({ item: v })} className="h-10 text-base font-semibold" />
+            <NameBox key={`${t.id}:${t.item}`} task={t} summary={props.summary} quick={props.quick} onRename={props.onRename} />
 
             <div>
               <Label>Bucket</Label>
               <ProjectPicker projects={props.bucketProjects} value={t.projectId} onPick={props.onMoveProject} label="Bucket" field />
             </div>
 
-            <div className="grid grid-cols-[1fr_auto_1fr] gap-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>Section</Label>
+                <SuggestInput key={t.projectId} value={t.section} suggestions={props.quick.sections[t.projectId] ?? []} autoFocus={false} label="Section" placeholder="Part of the project" onCommit={(section) => set({ section })} />
+              </div>
+              <div>
+                <Label>Category</Label>
+                <SuggestInput value={t.category} suggestions={props.quick.categories} autoFocus={false} label="Category" placeholder="e.g. email, meeting" onCommit={(category) => set({ category })} />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-[auto_auto_1fr]">
               <div>
                 <Label>Task type</Label>
                 <div className="flex flex-wrap gap-1.5">
@@ -976,7 +1092,7 @@ function TaskDialog(props: {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label>Progress</Label>
                 <Select value={t.status} onValueChange={(v) => set({ status: v as TaskStatus })}>
@@ -995,6 +1111,10 @@ function TaskDialog(props: {
               </div>
               <DateField label="Start date" value={t.start ?? undefined} today={props.today} disabled={props.summary} onCommit={(d) => set({ start: d ?? null })} placeholder="e.g. today" />
               <DateField label="Due date" value={t.target ?? undefined} today={props.today} disabled={props.summary} onCommit={(d) => set({ target: d ?? null })} placeholder="e.g. +1w, 30/12" />
+              <div>
+                <Label>Due time</Label>
+                <TimeField value={t.targetTime} disabled={props.summary || !t.target} title={t.target ? undefined : "Set a due date first"} onCommit={(targetTime) => set({ targetTime })} />
+              </div>
             </div>
             {props.summary ? <p className="-mt-2 text-xs text-muted-foreground">{ROLLED_UP_HINT}: change the subtasks on the Gantt to move these.</p> : null}
             <TaskLogs key={t.id} {...props} task={t} />

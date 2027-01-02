@@ -54,6 +54,9 @@ function task(id: string, extra: Partial<Task> = {}): Task {
     status: "OPEN",
     taskType: "",
     priority: "",
+    targetTime: "",
+    section: "",
+    category: "",
     postponed: 0,
     note: "",
     baselineRevision: "",
@@ -128,6 +131,13 @@ describe("parseTaskPatch", () => {
 });
 
 describe("applyTaskRules", () => {
+  it("a due time goes with the due date", () => {
+    expect(rules({ target: "2026-12-24", targetTime: "15:00" }, { target: null })).toEqual({ target: null, targetTime: "" });
+    expect(rules({ target: null }, { targetTime: "15:00" })).toEqual({});
+    expect(rules({ target: null }, { target: "2026-12-24", targetTime: "15:00" })).toEqual({ target: "2026-12-24", targetTime: "15:00" });
+    expect(rules({ target: "2026-12-24", targetTime: "15:00" }, { target: "2026-12-28" })).toEqual({ target: "2026-12-28" });
+  });
+
   it("closing fills the close date with today and sets 100 %", () => {
     expect(rules({ percent: 40 }, { status: "CLOSED" })).toEqual({ status: "CLOSED", percent: 100, closeDate: TODAY });
   });
@@ -469,11 +479,19 @@ describe("issue and task types", () => {
     expect([effectivePriority(""), effectivePriority(undefined), effectivePriority("low")]).toEqual(["Medium", "Medium", "Low"]);
   });
 
+  it("checks the Due time, Section and Category", () => {
+    expect(parseTaskPatch({ targetTime: " 9:05 ", section: " Civil  works ", category: "email" })).toEqual({ ok: true, value: { targetTime: "09:05", section: "Civil works", category: "email" } });
+    expect(parseTaskPatch({ targetTime: null, section: null, category: "" })).toEqual({ ok: true, value: { targetTime: "", section: "", category: "" } });
+    expect(parseTaskPatch({ targetTime: "25:00" })).toEqual({ ok: false, error: "Due time must be a time such as 15:00." });
+    expect(parseTaskPatch({ category: "x".repeat(101) })).toEqual({ ok: false, error: "Category is too long (maximum 100 characters)." });
+    expect(parseTaskPatch({ taskType: "TODO" })).toEqual({ ok: true, value: { taskType: "To do" } });
+  });
+
   it("checks the Task type, Note, Baseline revision and Version", () => {
     expect(parseTaskPatch({ taskType: "follow-up" })).toEqual({ ok: true, value: { taskType: "Follow up" } });
     expect(parseTaskPatch({ taskType: " ACTION " })).toEqual({ ok: true, value: { taskType: "Action" } });
     expect(parseTaskPatch({ taskType: null })).toEqual({ ok: true, value: { taskType: "" } });
-    expect(parseTaskPatch({ taskType: "Risk" })).toEqual({ ok: false, error: "Task type must be Follow up, Action or Info." });
+    expect(parseTaskPatch({ taskType: "Risk" })).toEqual({ ok: false, error: "Task type must be To do, Follow up, Action or Info." });
     expect(parseTaskPatch({ note: " a\r\nb ", baselineRevision: " Rev  B ", version: "v2" })).toEqual({
       ok: true,
       value: { note: "a\nb", baselineRevision: "Rev B", version: "v2" },

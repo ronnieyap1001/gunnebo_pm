@@ -9,7 +9,7 @@ import type { PropertyConfig } from "./client";
  */
 
 /** Bump when databases or properties are added; Setup then adds what is missing. */
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 /** Version written into the database description marker (`gunnebo-pm:<key>:v1`). */
 export const MARKER_VERSION = 1;
 
@@ -231,6 +231,7 @@ const ISSUE_TYPE_COLORS: Readonly<Record<string, SelectColor>> = {
 };
 
 const TASK_TYPE_COLORS: Readonly<Record<string, SelectColor>> = {
+  "To do": "purple",
   "Follow up": "orange",
   Action: "blue",
   Info: "gray",
@@ -399,6 +400,9 @@ export const SCHEMA: Readonly<Record<DbKey, DbDef>> = {
       progress: { name: "Progress", type: "rich_text" },
       start: { name: "Start", type: "date" },
       target: { name: "Target date", type: "date" },
+      targetTime: { name: "Due time", type: "rich_text", hint: "Time of day on the target date, e.g. 15:00." },
+      section: { name: "Section", type: "rich_text", hint: "Part of the project the task belongs to." },
+      category: { name: "Category", type: "rich_text", hint: "For example email or meeting." },
       postponed: { name: "Postponed", type: "number", hint: "Times the due date was postponed. Counted by the app; each one is in History." },
       actionBy: { name: "Action by", type: "rich_text" },
       percent: { name: "Percent", type: "number", format: "percent" },
@@ -419,6 +423,7 @@ export const SCHEMA: Readonly<Record<DbKey, DbDef>> = {
       version: { name: "Version", type: "rich_text" },
       closeDate: { name: "Close date", type: "date" },
       dateAdded: { name: "Date added", type: "date" },
+      addedAt: { name: "Added at", type: "rich_text", hint: "Exact time the task was added (Notion keeps its own only to the minute). Written by the app." },
       lastModified: { name: "Last modified", type: "date", hint: "Last change made in the app." },
       ...archivedProps,
       archiveBatch: { name: "Archive batch", type: "rich_text" },

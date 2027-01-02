@@ -149,7 +149,7 @@ const DEMO: DemoProject[] = [
 interface DemoTask {
   item: string;
   type?: string;
-  /** Task type (issue type Task): Follow up, Action or Info. */
+  /** Task type (issue type Task): To do, Follow up, Action or Info. */
   kind?: string;
   note?: string;
   by?: string;
