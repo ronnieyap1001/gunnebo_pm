@@ -179,6 +179,12 @@ export function todayIn(timeZone: string, now: Date): Ymd {
   return `${pad4(y)}-${pad2(m)}-${pad2(d)}`;
 }
 
+/** The time of day in a time zone, "HH:mm". */
+export function timeIn(timeZone: string, now: Date): string {
+  const { hh, mm } = wallClockParts(now, timeZone);
+  return `${pad2(hh)}:${pad2(mm)}`;
+}
+
 /** The calendar date of an instant in a time zone. Throws RangeError for an invalid instant. */
 export function ymdFromInstant(iso: Iso, timeZone: string): Ymd {
   return todayIn(timeZone, toInstant(iso));

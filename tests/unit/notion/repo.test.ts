@@ -455,6 +455,9 @@ function taskInput(projectId: string, over: Partial<TaskInput> = {}): TaskInput 
     status: "OPEN",
     taskType: "",
     priority: "",
+    targetTime: "",
+    section: "",
+    category: "",
     postponed: 0,
     note: "",
     baselineRevision: "",
@@ -471,6 +474,16 @@ function taskInput(projectId: string, over: Partial<TaskInput> = {}): TaskInput 
 }
 
 describe("tasks", () => {
+  it("keeps the order of tasks added within one minute (Notion's own creation time has no seconds)", async () => {
+    const { repo } = await setupFake();
+    const p = await repo.projects.create(projectInput());
+    const ids: string[] = [];
+    for (const item of ["one", "two", "three"]) ids.push((await repo.tasks.create(taskInput(p.id, { item }))).id);
+    const read = await repo.tasks.list();
+    expect([...read].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((t) => t.id)).toEqual(ids);
+    expect(new Set(read.map((t) => t.createdAt)).size).toBe(3);
+  });
+
   it("round-trips every field and writes Notion-friendly columns (percent, dates, status, issue type choice)", async () => {
     const { repo, notion } = await setupFake();
     const p = await repo.projects.create(projectInput());
@@ -488,6 +501,9 @@ describe("tasks", () => {
         note: "Ask for the stamped copy",
         baselineRevision: "Rev B",
         version: "v2",
+        targetTime: "15:00",
+        section: "Civil works",
+        category: "email",
         percent: 37,
         status: "IN_PROGRESS",
         start: null,
@@ -499,6 +515,7 @@ describe("tasks", () => {
     expect(child.issueType).toBe("Long lead · customer");
     expect(child.progress).toBe("Sent rev B\nWaiting for comments");
     expect(child).toMatchObject({ taskType: "Follow up", note: "Ask for the stamped copy", baselineRevision: "Rev B", version: "v2" });
+    expect(child).toMatchObject({ targetTime: "15:00", section: "Civil works", category: "email" });
 
     const page = await notion.pages.retrieve({ page_id: child.id });
     if (!isFullPage(page)) throw new Error("no page");

@@ -375,7 +375,7 @@ export interface Task {
   item: string;
   /** ISSUE TYPE, free text (Task, Issue, Risk, Milestone, Info, Event, …). "" = none. */
   issueType: string;
-  /** TASK TYPE of a task (issue type "Task"): "Follow up", "Action" or "Info". "" = none. */
+  /** TASK TYPE of a task (issue type "Task"): "To do", "Follow up", "Action" or "Info". "" = none. */
   taskType: string;
   /** PRIORITY, as in Microsoft Planner: "Urgent", "Important", "Medium" or "Low". "" = not set (shown as Medium). */
   priority: string;
@@ -385,6 +385,12 @@ export interface Task {
   start: Ymd | null;
   /** TARGET DATE: planned finish / due date. The Gantt bar ends here. */
   target: Ymd | null;
+  /** DUE TIME: the time of day on the target date, "HH:mm". "" = none (always "" without a target date). */
+  targetTime: string;
+  /** SECTION of the project the task belongs to, free text (e.g. "Civil works"). "" = none. */
+  section: string;
+  /** CATEGORY, free text (e.g. "email", "meeting"). "" = none. */
+  category: string;
   /** POSTPONED: how many times the due date was put off with Postpone. Counted by the app, never typed. */
   postponed: number;
   /** ACTION BY: who has to act. */

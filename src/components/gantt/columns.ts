@@ -41,7 +41,7 @@ export const TASK_TYPE_CHOICES: readonly Choice[] = [{ value: "", label: "(none)
 export const COLUMNS: readonly ColDef[] = [
   { key: "wbs", label: "WBS", width: 58, min: 40, editor: null, fixed: true, hint: "Outline number, kept by the app" },
   { key: "issueType", label: "Issue type", width: 96, min: 60, editor: "suggest", pinLast: isTaskIssueType, maxSuggestions: 30 },
-  { key: "taskType", label: "Task type", width: 88, min: 60, editor: "choice", choices: TASK_TYPE_CHOICES, hint: "Follow up, Action or Info" },
+  { key: "taskType", label: "Task type", width: 88, min: 60, editor: "choice", choices: TASK_TYPE_CHOICES, hint: "To do, Follow up, Action or Info" },
   { key: "item", label: "Item", width: 300, min: 140, editor: "text", fixed: true },
   { key: "progress", label: "Progress", width: 200, min: 80, editor: "longText", hint: "Latest progress notes" },
   { key: "start", label: "Start", width: 96, min: 76, editor: "date" },

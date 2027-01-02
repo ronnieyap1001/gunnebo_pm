@@ -133,11 +133,13 @@ the WBS copy is rewritten after outline changes (`scheduleWbsFixes`, after the r
 - `createTask(ctx, {projectId, parentId?, afterId?, fields})`: Item required; defaults start today, Open, 0 %;
   renumbers the siblings when needed. History `task.created`.
 - `updateTask(ctx, {taskId, patch})`: field rules (`applyTaskRules`: 100 % closes, closing sets 100 % and the close
-  date, reopening clears it, a target before the start moves the start). History `task.updated` (old → new per field).
+  date, reopening clears it, a target before the start moves the start, no target means no due time). History `task.updated` (old → new per field).
 - `postponeTask(ctx, {taskId, target, reason?})`: a later due date, counted in the task's `postponed` (Notion:
   **Postponed**). The count is checked against the History rows, so one lost to two simultaneous writes comes back
   with the next postponement. Refused without a due date, on a completed task, or for a date that is not later. History
   `task.postponed` (from, to, days, count, reason). A due date changed with `updateTask` is not counted.
+- **Due time** ("15:00"), **Section** and **Category** are plain text columns of Tasks. The Tasks page fills them in from
+  what is typed in a task's name (`src/domain/quickAdd.ts`, in the browser); the services only check the fields.
 - `recordTaskProgress(ctx, {taskId, text})`: a progress entry; it becomes the task's Progress. History
   `task.progress` (the whole text). The same text again is a new entry.
 - The task card's log is read from History, not stored twice (`getTaskLog` → `src/domain/taskLog.ts`): it also has

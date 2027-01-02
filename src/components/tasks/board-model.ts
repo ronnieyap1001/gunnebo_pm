@@ -54,7 +54,9 @@ export const NO_FILTERS: BoardFilters = { search: "", rules: PINNED_FILTERS, mat
 export function compareCards(a: Task, b: Task): number {
   const da = a.target ?? "9999-99-99";
   const db = b.target ?? "9999-99-99";
-  return da < db ? -1 : da > db ? 1 : a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0;
+  const ta = a.targetTime || "24:00";
+  const tb = b.targetTime || "24:00";
+  return da < db ? -1 : da > db ? 1 : ta < tb ? -1 : ta > tb ? 1 : a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0;
 }
 
 /** The tasks the board shows: issue type Task, of a listed project, matching the filters. */
@@ -67,7 +69,7 @@ export function boardTasks(tasks: readonly Task[], f: BoardFilters, ctx: FieldCo
     if (f.lateOnly && !isOverdue(t, ctx.today)) return false;
     if (!matchesFilters(t, f.rules, f.match, ctx)) return false;
     if (q) {
-      const hay = [t.item, t.taskType, t.actionBy, t.note, t.progress, p.code, p.name].join("\n").toLowerCase();
+      const hay = [t.item, t.taskType, t.actionBy, t.section, t.category, t.note, t.progress, p.code, p.name].join("\n").toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -168,10 +170,27 @@ export const ROLLED_UP_HINT = "Calculated from subtasks";
 
 /** Colours of task types (chips on cards, labels in the Grid). */
 export const TASK_TYPE_STYLE: Readonly<Record<string, { chip: string; bar: string }>> = {
+  "To do": { chip: "bg-purple-100 text-purple-900 dark:bg-purple-900/50 dark:text-purple-100", bar: "bg-purple-400" },
   "Follow up": { chip: "bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100", bar: "bg-amber-400" },
   Action: { chip: "bg-sky-100 text-sky-900 dark:bg-sky-900/50 dark:text-sky-100", bar: "bg-sky-500" },
   Info: { chip: "bg-zinc-200 text-zinc-800 dark:bg-zinc-700 dark:text-zinc-100", bar: "bg-zinc-400" },
 };
+
+const CATEGORY_CHIPS = [
+  "bg-teal-100 text-teal-900 dark:bg-teal-900/50 dark:text-teal-100",
+  "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/50 dark:text-emerald-100",
+  "bg-rose-100 text-rose-900 dark:bg-rose-900/50 dark:text-rose-100",
+  "bg-cyan-100 text-cyan-900 dark:bg-cyan-900/50 dark:text-cyan-100",
+  "bg-lime-100 text-lime-900 dark:bg-lime-900/50 dark:text-lime-100",
+  "bg-indigo-100 text-indigo-900 dark:bg-indigo-900/50 dark:text-indigo-100",
+] as const;
+
+/** A category's colour: always the same one for the same category. */
+export function categoryChip(category: string): string {
+  let h = 0;
+  for (const c of category.toLowerCase()) h = (h * 31 + c.codePointAt(0)!) >>> 0;
+  return CATEGORY_CHIPS[h % CATEGORY_CHIPS.length];
+}
 
 /** Planner's priority marks: a coloured dot (a bang for Urgent and Important). */
 export const PRIORITY_DOT: Readonly<Record<string, string>> = {
